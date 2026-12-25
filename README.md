@@ -10,9 +10,9 @@
 [![Live Verified 1M](https://img.shields.io/badge/Live%20Proof-1%2C038%2C504%20Tokens%20(7%2F7)-15803D)](results/verified_metrics.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-475569)](LICENSE)
 
-> **The Core Discovery:** Standard Transformers did not invent a new computational primitive—they brute-forced an **$O(L^2)$ inverted emulator** of well-known physical laws (unitary phase precession, free-energy relaxation, Wilsonian UV/IR scale separation, astrophysical Barnes-Hut multipoles, and memory-hierarchy thermodynamics).
+> **The Core Discovery:** Standard Transformers did not invent a new computational primitive—they brute-forced an **$O(L^2)$ inverted emulator** of well-known physical laws (unitary phase precession, free-energy relaxation, Wilsonian UV/IR scale separation, astrophysical Barnes-Hut multipoles, memory-hierarchy thermodynamics, and Riemannian/Weyl Lie-lattice geometry).
 >
-> When we replace matrix heuristics with the **actual five-level physics**, a **`35B` MoE model (`32.02 GB`)** runs live across **over ONE MILLION TOKENS (`1,038,504`) in `5.6–7.6 GB` of laptop RAM (`0 GPU`)** with `7/7 = 100%` recall—and hits **`1,011 tok/s` prefill / `73–82 tok/s` decode at `100K` context** on a single consumer RTX 4080 (`16 GB`).
+> When we replace matrix heuristics with the **actual six-level physics**, a **`35B` MoE model (`32.02 GB`)** runs live across **over ONE MILLION TOKENS (`1,038,504`) in `5.6–7.6 GB` of laptop RAM (`0 GPU`)** with `7/7 = 100%` recall—AND with **Level 6 Weyl-SMEM $E_8$ Compression (`2.250 bpw`)**, **ALL 10,496 MoE experts fit in `9.29 GB` (`8.65 GiB`) VRAM (`0.00 GB` Host RAM for MoE, `100.0%` VRAM hit rate)**, delivering **`117.2–126.2 tok/s` decode (`5.8×` vs Zero-RAM GGUF)** and **`5/5 (100%)` on the `100,650`-token zero-hint benchmark** at `1,081.9 tok/s` peak prefill on a single RTX 4080!
 
 ---
 
@@ -24,11 +24,11 @@ Every row below is an **unmodified live measurement** logged in **[results/verif
 |---|---|---|---|
 | **1,038,504-Token (`1M`) State Memory** | `~80–166 GB` FP16 KV-cache (OOM on consumer HW) | **`273.2 MB` StateRAM** (`+11.16 GB` Direct-NVMe) | **`>300x–600x` less RAM** — runs `35B` @ `1M` in **`5.6–7.6 GB` laptop RAM (0 GPU)** |
 | **Prefill Throughput Scaling (`2.5K -> 1M`)** | $O(L^2)$ collapse & OOM past `32K–64K` | **Flat $O(1)$:** **`1,011 tok/s`** @ `100K` (RTX 4080), **`227.0 tok/s`** flat to **`1,038,504` tok** (CPU) | **Constant speed across 400x longer context** (`36.7x` faster than CPU `llama.cpp`) |
-| **`100K–200K` Decode on Single `16 GB` GPU** | Cannot fit `32 GB` model + `100K` KV in `16 GB` VRAM | **`72.7–81.9 tok/s` @ `100K`** (`5/5` bit-exact vs rigid V5 `4/5`); **`0.25 GB` Host RAM** Zero-RAM NVMe mode @ `138K` (`6/6`) | **Consumer `16 GB` GPU runs `35B` @ `200K+` live** (`92–96.5%` Lagrange Zipf hit) |
+| **`100K–200K` Decode on Single `16 GB` GPU** | Cannot fit `32 GB` model + `100K` KV in `16 GB` VRAM | **Level 6 Weyl-SMEM $E_8$ (`9.29 GB` MoE, `0.00 GB` RAM MoE):** **`117.2–126.2 tok/s`** (`--think` / code), **`77.7–81.5 tok/s` @ `100K`** (`5/5` exact, **`100.0%` VRAM hit**, `11.71 GB` total VRAM!) | **ALL `10,496` `35B` experts fit in a `12–16 GB` GPU** (`5.8×` faster than Zero-RAM GGUF, `1.55×` faster silicon sweep than `Q5_K`!) |
 | **Long-Context Accuracy (Softmax Dilution)** | Dense $O(L^2)$ `Qwen3-0.6B` scores **`4/6`** on `16.5K` code needles (fails `12.8K` & `16.5K`) | **Barnes-Hut Top-8/16 scores `6/6` (`100%`)** (`exp31`) | **Beats full $O(L^2)$ attention** by pruning distractor mass before softmax |
 | **OOD Length Extrapolation (`9.4M` Fair Baseline)** | Llama SFT PPL explodes **`12.30 -> 95.76`** ($L=512 \to 2048$) | **SpinorMind stays flat `19.83 -> 19.10` PPL** in `322 KB` state (`exp16/17`) | **`5.0x` lower perplexity** at $4\times$ OOD length |
 | **Analog Thermal Noise Resilience ($\sigma=0.50$)** | Llama PPL degrades **`+851.0%`** (`91.65` PPL at $L=2048, \sigma=0.20$) | **SpinorMind degrades `+307.4%`** (**`27.78` PPL** at $L=2048, \sigma=0.20$, `exp18`) | **`2.77x` tougher under noise** (`3.30x` lower PPL on noisy long context) |
-| **Iterative Latent Reasoning Stability** | Non-conservative loops oscillate / diverge at $K \gg K_{\text{train}}$ | **CFL Lyapunov Free-Energy Descent: `100.0%` (`864/864`) monotonic** (`exp23`) | **Mathematically proven zero limit cycles** (Theorem 2) + `100%` Math / `95%` OOD RAG |
+| **Iterative Latent Reasoning & Adaptive Compute (H4)** | Non-conservative loops diverge ($4.3\times 10^9$ norm) & need learned halting nets | **Critically Damped GENERIC:** `100.0%` monotonic $\mathcal{H} = \frac{1}{2}\|p\|^2 + F$ (`K=48` OOD) + **automatic `6.44 -> 10.05` steps (`+56%`) on hard graphs** (`exp36`) | **Hypothesis H4 proven with ZERO difficulty supervision** (Theorem 2 + D'Alembert equilibrium) |
 | **Non-Abelian State Tracking ($D_4$ / $S_4$)** | Diagonal/real recurrences fail non-Abelian composition | **`100.0%` exact $D_4$ up to $L=1024$** (`1,496` params / `2.92 KB`, `exp8`) | **Exact unitary $SU(2)$ group transport** (Theorem 1) |
 | **Zero-RAM Static Knowledge & Paraphrase Recall** | Exact N-gram hash collapses to `1.86%` on unseen paraphrases | **Spinor Product-Key Crystal: `98.34%`** (`exp21`); `11.52 GB` PLE on NVMe = `0 B` RAM | **Semantic invariance at zero RAM cost** |
 
@@ -38,11 +38,11 @@ Every row below is an **unmodified live measurement** logged in **[results/verif
 
 ![Unified Five-Level Architecture](figures/fig1_unified_five_level_architecture.svg)
 
-> Open **[docs/visual_atlas.html](docs/visual_atlas.html)** locally in any browser for an interactive, zero-dependency offline visual atlas of all 6 figures and telemetry.
+> Open **[docs/visual_atlas.html](docs/visual_atlas.html)** locally in any browser for an interactive, zero-dependency offline visual atlas of all 7 figures and telemetry.
 
 ---
 
-## Five Mathematical Theorems Proved in the Paper
+## Six Mathematical Theorems Proved in the Paper
 
 Read the complete step-by-step proofs in **[paper/SPINORMIND_PAPER.md](paper/SPINORMIND_PAPER.md)** ([Русская версия](paper/SPINORMIND_PAPER_RU.md) | [arXiv LaTeX](paper/spinormind_paper.tex)):
 
@@ -51,10 +51,13 @@ Read the complete step-by-step proofs in **[paper/SPINORMIND_PAPER.md](paper/SPI
 3. **Theorem 3 (Information-Theoretic $O(1)$ Capacity Wall):** Proves via Fano's inequality that any finite $B_{\text{state}}$-bit state satisfies $P_{\text{acc}} \le \frac{B_{\text{state}}}{N\log_2 V} + \frac{1}{\log_2 V}$, establishing the mathematical necessity of UV/IR splitting.
 4. **Theorem 4 (Jensen Lower Bound & Random-Phase Far-Field Scaling):** Proves $N_c e^{\tau q\cdot\bar{k}_c} \le \sum_{i\in c} e^{\tau q\cdot k_i}$ AND derives why incoherent RoPE phase cancellation ($O(N_c^{-1/2})$) requires damped Random-Phase multiplicity ($0.25\ln N_c$) + leaf-cluster exclusion to prevent filler ghosting.
 5. **Theorem 5 (Lagrange-Optimal Multi-Layer Zipf MoE Cache):** Proves via KKT conditions that per-layer expert byte size $s_l$ cancels identically, making uniform slot allocation $c_l^\star = B / \sum_l s_l$ globally optimal (lifting RTX 4080 Zipf hit rate from `72%` $\to$ `92–96.5%`).
+6. **Theorem 6 (Exact 16-Bit Weyl $\mathbb{Z}_2^8$ Bijection of the 5-Shell $E_8$ Ball & Universal Gaussian Packing Fixed Point):** Proves that all `56,881` $E_8$ lattice points ($\|x\|^2 \le 10$) factorize into **`1,371` unsigned Weyl patterns (`10.71 KB` on-chip SMEM)** with `59,696 <= 2^16` exact 16-bit codes (`2.250 bpw`), eliminating L2 gather stalls (`1.22–1.34 ms` vs `2.08 ms` `Q5_K`) and fitting all `10,496` `35B` MoE experts in `9.29 GB` VRAM at universal `10.28–10.32 dB` SNR!
 
 ---
 
 ## Live Benchmarks & Multi-Level Visualizations
+
+![Level 6 Weyl-SMEM E8 & Hypothesis H4 Proof](figures/fig7_level6_weyl_e8_and_generic_h4.svg)
 
 ![Million-Token Flat O(1) Scaling Proof](figures/fig4_million_token_scaling_proof.svg)
 
@@ -107,12 +110,17 @@ python engine/build_qwen4_lm_index.py --sq4x models/spinor_qwen4_35b.sq4x --out 
   --prompt-file repo_1m.txt
 ```
 
-**Consumer RTX 4080 (`16 GB` VRAM, V6.3 8-Warp Cooperative Decode + VRAM Far-Field Cache; add `--no-ram-moe` for `0.25 GB` Host RAM!):**
+**Consumer RTX 4080 (`16 GB` VRAM) — Level 6 ALL-VRAM `E8_225` Mode (`0.00 GB` Host RAM for MoE, `100.0%` VRAM Hit, `117–126 tok/s` decode, `5/5` @ `100K`!):**
 ```powershell
+# 1. Collect true Fisher Vierbein metric (~5s) & convert all 41 MoE layers to 9.29 GB E8_225 (~5.5 min):
+.\bin\spinor_qwen4_gpu.exe --dump-vierbein models\qwen4_vierbein.bin --max-tokens 64 --prompt "Analyze Python, physics, and math..."
+python engine/convert_qwen4_e8.py --sq4x models/spinor_qwen4_35b.sq4x --vierbein models/qwen4_vierbein.bin --out models/spinor_qwen4_35b_e8.sq4e
+
+# 2. Run ALL-VRAM 35B @ 100K+ Context with 0.00 GB Host RAM for MoE (11.71 GB total VRAM):
 .\bin\spinor_qwen4_gpu.exe --model models\spinor_qwen4_35b.sq4x --bpe models\qwen4.qbpe `
-  --bh --bh-top-kb 64 --threads 8 --chunk 2560 `
+  --e8-moe models\spinor_qwen4_35b_e8.sq4e --bh --bh-top-kb 64 --threads 8 --chunk 2560 `
   --nvme-kv kv.bin --nvme-kv-gb 4.0 --nvme-mp mp.bin --nvme-mp-gb 1.5 `
-  --prompt-file repo_200k.txt
+  --prompt-file repo_100k.txt
 ```
 
 ---

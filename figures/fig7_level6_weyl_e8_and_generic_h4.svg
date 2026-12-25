@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1220 565" width="1220" height="565" style="background:#FFFFFF;font-family:Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+<defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#475569"/>
+  </marker>
+  <marker id="arr_blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#1D4ED8"/>
+  </marker>
+  <marker id="arr_teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0F766E"/>
+  </marker>
+  <marker id="arr_red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#B91C1C"/>
+  </marker>
+</defs>
+<rect width="1220" height="565" fill="#FFFFFF"/>
+<text x="610.0" y="34.0" font-size="18" font-weight="700" fill="#0F172A" text-anchor="middle">Figure 7. Level 6 Weyl-SMEM E8 Lie-Lattice Compression (35B All-VRAM) &amp; Proof of Hypothesis H4</text>
+<text x="610.0" y="55.0" font-size="11.8" font-weight="400" fill="#475569" text-anchor="middle">Exact 56,881-Point E8 Bijection (10.71 KB SMEM, 2.250 bpw) Shrinks 35B MoE 18.21 -&gt; 9.29 GB (0 GB RAM) &amp; Proves Zero-Supervision Adaptive Thinking</text>
+<rect x="36.0" y="76.0" width="574.0" height="466.0" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="323.0" y="102.0" font-size="13.8" font-weight="700" fill="#0F172A" text-anchor="middle">(A) RTX 4080 (sm_89) 40-Layer 35B MoE Sweep Speed &amp; VRAM Fit</text>
+<text x="323.0" y="120.0" font-size="10.6" font-weight="400" fill="#475569" text-anchor="middle">8 Active Experts x 40 Layers (Lower ms = Faster; Exact Parity 2.38e-7 vs FP64)</text>
+<text x="56.0" y="154.0" font-size="11.0" font-weight="600" fill="#475569" text-anchor="start">GGML Q5_K (5.50 bpw | 22.7 GB)</text>
+<rect x="56.0" y="160.0" width="330.0" height="18.0" rx="4" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="56.0" y="160.0" width="274.6" height="18.0" rx="4" fill="#94A3B8" stroke="none" stroke-width="1.2"/>
+<text x="394.0" y="173.0" font-size="10.2" font-weight="600" fill="#475569" text-anchor="start">2.08 ms | PCIe swap</text>
+<text x="56.0" y="198.0" font-size="11.0" font-weight="600" fill="#475569" text-anchor="start">GGML Q4_K (4.50 bpw | 18.6 GB)</text>
+<rect x="56.0" y="204.0" width="330.0" height="18.0" rx="4" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="56.0" y="204.0" width="268.0" height="18.0" rx="4" fill="#94A3B8" stroke="none" stroke-width="1.2"/>
+<text x="394.0" y="217.0" font-size="10.2" font-weight="600" fill="#475569" text-anchor="start">2.03 ms | PCIe swap</text>
+<text x="56.0" y="242.0" font-size="11.0" font-weight="600" fill="#475569" text-anchor="start">E8_225 Naive L2 LUT (444 KB L2)</text>
+<rect x="56.0" y="248.0" width="330.0" height="18.0" rx="4" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="56.0" y="248.0" width="314.2" height="18.0" rx="4" fill="#B45309" stroke="none" stroke-width="1.2"/>
+<text x="394.0" y="261.0" font-size="10.2" font-weight="600" fill="#475569" text-anchor="start">2.38 ms | L2 gather wall</text>
+<text x="56.0" y="286.0" font-size="11.0" font-weight="600" fill="#475569" text-anchor="start">GGML Q2_K (2.625 bpw | 10.8 GB)</text>
+<rect x="56.0" y="292.0" width="330.0" height="18.0" rx="4" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="56.0" y="292.0" width="223.1" height="18.0" rx="4" fill="#1D4ED8" stroke="none" stroke-width="1.2"/>
+<text x="394.0" y="305.0" font-size="10.2" font-weight="600" fill="#475569" text-anchor="start">1.69 ms | 10.8 GB</text>
+<text x="56.0" y="330.0" font-size="11.0" font-weight="700" fill="#0F172A" text-anchor="start">Level 6 WarpFWHT + E8_Weyl_SMEM</text>
+<rect x="56.0" y="336.0" width="330.0" height="18.0" rx="4" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="56.0" y="336.0" width="176.9" height="18.0" rx="4" fill="#15803D" stroke="none" stroke-width="1.2"/>
+<text x="394.0" y="349.0" font-size="10.2" font-weight="700" fill="#15803D" text-anchor="start">1.34 ms | 9.29 GB (1.55x Q5_K!)</text>
+<text x="56.0" y="374.0" font-size="11.0" font-weight="700" fill="#0F172A" text-anchor="start">Level 6 E8_Weyl_SMEM (2-10KB SMEM)</text>
+<rect x="56.0" y="380.0" width="330.0" height="18.0" rx="4" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="56.0" y="380.0" width="161.0" height="18.0" rx="4" fill="#0F766E" stroke="none" stroke-width="1.2"/>
+<text x="394.0" y="393.0" font-size="10.2" font-weight="700" fill="#0F766E" text-anchor="start">1.22 ms | 9.29 GB (1.70x Q5_K!)</text>
+<rect x="56.0" y="418.0" width="534.0" height="108.0" rx="8" fill="#ECFDF5" stroke="#15803D" stroke-width="1.4"/>
+<text x="323.0" y="440.0" font-size="11.2" font-weight="800" fill="#15803D" text-anchor="middle">LIVE QWEN4-35B-A3B ALL-VRAM E8_225 PROOF (RTX 4080, 0.00 GB RAM MoE)</text>
+<text x="323.0" y="462.0" font-size="10.8" font-weight="600" fill="#0F172A" text-anchor="middle">10,496 Experts in 9.29 GB (8.65 GiB) VRAM  |  100.0% Zipf Hit Rate (0 PCIe Swaps!)</text>
+<text x="323.0" y="483.0" font-size="10.8" font-weight="700" fill="#1D4ED8" text-anchor="middle">Decode: 117.2 tok/s (Code) / 126.2 tok/s (--think Math)  —  5.8x Faster vs 0-RAM GGUF</text>
+<text x="323.0" y="504.0" font-size="10.6" font-weight="600" fill="#0F172A" text-anchor="middle">100,650-tok Zero-Hint Adversarial: 5/5 (100%) | 968.3 avg / 1,081.9 peak tok/s | 41 MB RAM</text>
+<rect x="636.0" y="76.0" width="548.0" height="466.0" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="910.0" y="102.0" font-size="13.8" font-weight="700" fill="#0F172A" text-anchor="middle">(B) Proof of Hypothesis H4: Zero-Supervision Adaptive Halting</text>
+<text x="910.0" y="120.0" font-size="10.6" font-weight="400" fill="#475569" text-anchor="middle">Critically Damped GENERIC Halts via ||grad F|| + ||p|| &lt; eps (No Difficulty Labels!)</text>
+<rect x="698.0" y="148.0" width="456.0" height="210.0" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<line x1="698.0" y1="358.0" x2="1154.0" y2="358.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="690.0" y="362.0" font-size="10" font-weight="600" fill="#475569" text-anchor="end">0</text>
+<line x1="698.0" y1="323.0" x2="1154.0" y2="323.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="690.0" y="327.0" font-size="10" font-weight="600" fill="#475569" text-anchor="end">2</text>
+<line x1="698.0" y1="288.0" x2="1154.0" y2="288.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="690.0" y="292.0" font-size="10" font-weight="600" fill="#475569" text-anchor="end">4</text>
+<line x1="698.0" y1="253.0" x2="1154.0" y2="253.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="690.0" y="257.0" font-size="10" font-weight="600" fill="#475569" text-anchor="end">6</text>
+<line x1="698.0" y1="218.0" x2="1154.0" y2="218.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="690.0" y="222.0" font-size="10" font-weight="600" fill="#475569" text-anchor="end">8</text>
+<line x1="698.0" y1="183.0" x2="1154.0" y2="183.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="690.0" y="187.0" font-size="10" font-weight="600" fill="#475569" text-anchor="end">10</text>
+<line x1="698.0" y1="148.0" x2="1154.0" y2="148.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="690.0" y="152.0" font-size="10" font-weight="600" fill="#475569" text-anchor="end">12</text>
+<text x="658" y="253.0" font-size="11" font-weight="700" fill="#0F172A" text-anchor="middle" transform="rotate(-90 658 253.0)">Mean Thinking Steps</text><rect x="717.6" y="245.3" width="52.0" height="112.7" rx="5" fill="#0F766E" stroke="none" stroke-width="1.2"/>
+<text x="743.6" y="229.3" font-size="11.2" font-weight="800" fill="#0F766E" text-anchor="middle">6.44</text>
+<text x="743.6" y="241.3" font-size="9.5" font-weight="700" fill="#475569" text-anchor="middle">+0%</text>
+<text x="743.6" y="374.0" font-size="10.0" font-weight="700" fill="#0F172A" text-anchor="middle">1-Hop</text>
+<text x="743.6" y="387.0" font-size="10.0" font-weight="500" fill="#475569" text-anchor="middle">(Easy)</text>
+<rect x="808.8" y="243.6" width="52.0" height="114.5" rx="5" fill="#1D4ED8" stroke="none" stroke-width="1.2"/>
+<text x="834.8" y="227.6" font-size="11.2" font-weight="800" fill="#1D4ED8" text-anchor="middle">6.54</text>
+<text x="834.8" y="239.6" font-size="9.5" font-weight="700" fill="#475569" text-anchor="middle">+2%</text>
+<text x="834.8" y="374.0" font-size="10.0" font-weight="700" fill="#0F172A" text-anchor="middle">2-Hop</text>
+<text x="834.8" y="387.0" font-size="10.0" font-weight="500" fill="#475569" text-anchor="middle">(Med)</text>
+<rect x="900.0" y="235.8" width="52.0" height="122.2" rx="5" fill="#4338CA" stroke="none" stroke-width="1.2"/>
+<text x="926.0" y="219.8" font-size="11.2" font-weight="800" fill="#4338CA" text-anchor="middle">6.98</text>
+<text x="926.0" y="231.8" font-size="9.5" font-weight="700" fill="#475569" text-anchor="middle">+8%</text>
+<text x="926.0" y="374.0" font-size="10.0" font-weight="700" fill="#0F172A" text-anchor="middle">3-Hop</text>
+<text x="926.0" y="387.0" font-size="10.0" font-weight="500" fill="#475569" text-anchor="middle">(Hard)</text>
+<rect x="991.2" y="212.7" width="52.0" height="145.3" rx="5" fill="#6D28D9" stroke="none" stroke-width="1.2"/>
+<text x="1017.2" y="196.7" font-size="11.2" font-weight="800" fill="#6D28D9" text-anchor="middle">8.30</text>
+<text x="1017.2" y="208.7" font-size="9.5" font-weight="700" fill="#475569" text-anchor="middle">+29%</text>
+<text x="1017.2" y="374.0" font-size="10.0" font-weight="700" fill="#0F172A" text-anchor="middle">4-5 Hop</text>
+<text x="1017.2" y="387.0" font-size="10.0" font-weight="500" fill="#475569" text-anchor="middle">(V.Hard)</text>
+<rect x="1082.4" y="182.1" width="52.0" height="175.9" rx="5" fill="#B91C1C" stroke="none" stroke-width="1.2"/>
+<text x="1108.4" y="166.1" font-size="11.2" font-weight="800" fill="#B91C1C" text-anchor="middle">10.05</text>
+<text x="1108.4" y="178.1" font-size="9.5" font-weight="700" fill="#475569" text-anchor="middle">+56%</text>
+<text x="1108.4" y="374.0" font-size="10.0" font-weight="700" fill="#0F172A" text-anchor="middle">Unreach</text>
+<text x="1108.4" y="387.0" font-size="10.0" font-weight="500" fill="#475569" text-anchor="middle">(Exhaust)</text>
+<rect x="660.0" y="418.0" width="500.0" height="108.0" rx="8" fill="#EEF2FF" stroke="#4338CA" stroke-width="1.4"/>
+<text x="910.0" y="440.0" font-size="11.2" font-weight="800" fill="#4338CA" text-anchor="middle">PHYSICAL MECHANISM (D'ALEMBERT EQUILIBRIUM GENERIC)</text>
+<text x="910.0" y="462.0" font-size="10.8" font-weight="600" fill="#0F172A" text-anchor="middle">Easy 1-hop basins are steep (dF = 70.7) -&gt; rapid snap to ||grad F|| = 0</text>
+<text x="910.0" y="483.0" font-size="10.8" font-weight="700" fill="#6D28D9" text-anchor="middle">Hard &gt;=3-hop saddles are 4.4x flatter (dF = 16.2) -&gt; +29% to +56% auto-compute</text>
+<text x="910.0" y="504.0" font-size="10.6" font-weight="600" fill="#0F172A" text-anchor="middle">100.0% Monotonic Total Hamiltonian H = 0.5||p||^2 + F across 8x OOD (K=48 steps)</text>
+
+</svg>

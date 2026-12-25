@@ -14,9 +14,11 @@ bin/
 # Model weights, caches, and runtime checkpoints
 *.gguf
 *.sq4x
+*.sq4e
 *.sq4l
 *.sq4s
 *.qbpe
+*.bin
 *.smind
 *.scry
 *.pt
