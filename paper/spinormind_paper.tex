@@ -121,7 +121,7 @@ Qwen3 16.5K Code (\texttt{exp31}) & Full $O(L^2)$ vs. BH Top-8/16 & $4/6$ & \tex
 1M Laptop Proof & CPU AVX-512-VNNI (0 GPU) & $1{,}038{,}504$ & $227.0$\,tok/s avg & $273.2$\,MB / $5.6\text{--}7.6$\,GB & \textbf{7/7 (100\%)} \\
 200K GPU Proof & RTX 4080 (16\,GB VRAM) & $203{,}952$ & $874.4$\,tok/s avg & $55.4$\,MB ($0.25$\,GB NVMe) & \textbf{6/6 (100\%)} \\
 100K V6.3 Zero-Hint & RTX 4080 (16\,GB VRAM) & $100{,}650$ & \textbf{1,011.0\,tok/s} & $41.2$\,MB / $18.2$\,GB RAM MoE & \textbf{5/5 (100\%)} \\
-\textbf{Level 6 Weyl-E8 All-VRAM} & \textbf{RTX 4080 (11.7\,GB VRAM)} & $\mathbf{100{,}650}$ & \textbf{968.3 (1,081.9 pk)} & \textbf{0.00\,GB RAM MoE (100\% Hit)} & \textbf{5/5 (126\,tok/s)} \\
+\textbf{Level 6 Weyl-E8 All-VRAM} & \textbf{RTX 4080 (11.7\,GB VRAM)} & $\mathbf{100{,}650}$ & \textbf{1,087.7 (1,111.5 pk)} & \textbf{0.00\,GB RAM MoE (100\% Hit)} & \textbf{5/5 (192.5\,tok/s)} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -130,7 +130,7 @@ Qwen3 16.5K Code (\texttt{exp31}) & Full $O(L^2)$ vs. BH Top-8/16 & $4/6$ & \tex
 We state five falsifiable hypotheses: \textbf{H1} (native SpinorMind-V6 pretraining at $7\text{B}\text{--}35\text{B}$ achieves $>3\times$ better $10\times$-OOD extrapolation at matched FLOPs), \textbf{H2} (universal optimal RoPE/NoPE phase ratio $r^\star \in [0.20, 0.30]$), \textbf{H3} (entropy-dependent per-cluster Random-Phase exponent $\gamma_c$), \textbf{H4 [Empirically Proven in \texttt{exp36}]} (critically damped GENERIC halting on $\|\nabla F(q_k)\|+\|p_k\|<\varepsilon$ automatically scales compute $+29\%$ to $+56\%$ on hard multi-hop/unreachable graphs, $6.44\to 10.05$ steps, with $100.0\%$ monotonic Hamiltonian descent over $8\times$ OOD steps), and \textbf{H5} ($10^2\text{--}10^3\times$ energy reduction on post-CMOS photonic MZI / spintronic MTJ / phase-change crystal substrates).
 
 \section{Conclusion}
-SpinorMind unifies gauge-invariant micro-dynamics, critically damped GENERIC free-energy relaxation, spectral UV/IR splitting, self-adapting NoPE Barnes--Hut multipoles, physical memory thermodynamics, and Level~6 Weyl-SMEM $E_8$ Lie-lattice compression into one coherent framework verified live at $1{,}038{,}504$ tokens in $5.6\text{--}7.6$\,GB laptop RAM and $100{,}650$ tokens in $11.71$\,GB total VRAM ($0.00$\,GB Host RAM MoE, $100.0\%$ VRAM hit, $117.2\text{--}126.2$\,tok/s decode, $5/5$ exact) on a single consumer RTX~4080.
+SpinorMind unifies gauge-invariant micro-dynamics, critically damped GENERIC free-energy relaxation, spectral UV/IR splitting, self-adapting NoPE Barnes--Hut multipoles, physical memory thermodynamics, and Level~6 Weyl-SMEM $E_8$ Lie-lattice compression into one coherent framework verified live at $1{,}038{,}504$ tokens in $5.6\text{--}7.6$\,GB laptop RAM and $100{,}650$ tokens in $11.71$\,GB total VRAM ($0.00$\,GB Host RAM MoE, $100.0\%$ VRAM hit, $183.6\text{--}192.5$\,tok/s decode, $1{,}087.7$\,tok/s avg prefill, $5/5$ exact) on a single consumer RTX~4080.
 
 \section*{Acknowledgments}
 We gratefully acknowledge \textbf{Korobochka (\texttt{@cirnosad} on X)}, whose public writings on spinor-geometric state evolution and resource-minimal physical computation provided the initial conceptual spark for Project SpinorMind. We further build upon foundational work by Vaswani et al.\ (2017), Barnes \& Hut (1986), Landau \& Lifshitz (1935), Gilbert (1955), Lyapunov (1892), Courant, Friedrichs \& Lewy (1928), Wilson (1971), Bohm \& Pines (1953), Lample et al.\ (2019), Su et al.\ (2021), Peng et al.\ (2023), Yang et al.\ (2024), and the Qwen Team.

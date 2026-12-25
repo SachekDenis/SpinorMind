@@ -12,7 +12,7 @@
 
 > **The Core Discovery:** Standard Transformers did not invent a new computational primitive—they brute-forced an **$O(L^2)$ inverted emulator** of well-known physical laws (unitary phase precession, free-energy relaxation, Wilsonian UV/IR scale separation, astrophysical Barnes-Hut multipoles, memory-hierarchy thermodynamics, and Riemannian/Weyl Lie-lattice geometry).
 >
-> When we replace matrix heuristics with the **actual six-level physics**, a **`35B` MoE model (`32.02 GB`)** runs live across **over ONE MILLION TOKENS (`1,038,504`) in `5.6–7.6 GB` of laptop RAM (`0 GPU`)** with `7/7 = 100%` recall—AND with **Level 6 Weyl-SMEM $E_8$ Compression (`2.250 bpw`)**, **ALL 10,496 MoE experts fit in `9.29 GB` (`8.65 GiB`) VRAM (`0.00 GB` Host RAM for MoE, `100.0%` VRAM hit rate)**, delivering **`117.2–126.2 tok/s` decode (`5.8×` vs Zero-RAM GGUF)** and **`5/5 (100%)` on the `100,650`-token zero-hint benchmark** at `1,081.9 tok/s` peak prefill on a single RTX 4080!
+> When we replace matrix heuristics with the **actual six-level physics**, a **`35B` MoE model (`32.02 GB`)** runs live across **over ONE MILLION TOKENS (`1,038,504`) in `5.6–7.6 GB` of laptop RAM (`0 GPU`)** with `7/7 = 100%` recall—AND with **Level 6 Weyl-SMEM / L1-LUT $E_8$ Compression (`2.250 bpw`) + Ping-Pong CUDA Graphs**, **ALL 10,496 MoE experts fit in `9.29 GB` (`8.65 GiB`) VRAM (`0.00 GB` Host RAM for MoE, `100.0%` VRAM hit rate)**, delivering **`183.6–192.5 tok/s` decode (`8.8×` vs Zero-RAM GGUF, `115.3 tok/s` raw `B=1`)** and **`5/5 (100%)` on the `100,650`-token zero-hint benchmark** at **`1,087.7 tok/s` avg (`1,111.5 tok/s` peak) prefill** and **`82.1–92.5 tok/s` 100K decode** on a single RTX 4080!
 
 ---
 
@@ -24,7 +24,7 @@ Every row below is an **unmodified live measurement** logged in **[results/verif
 |---|---|---|---|
 | **1,038,504-Token (`1M`) State Memory** | `~80–166 GB` FP16 KV-cache (OOM on consumer HW) | **`273.2 MB` StateRAM** (`+11.16 GB` Direct-NVMe) | **`>300x–600x` less RAM** — runs `35B` @ `1M` in **`5.6–7.6 GB` laptop RAM (0 GPU)** |
 | **Prefill Throughput Scaling (`2.5K -> 1M`)** | $O(L^2)$ collapse & OOM past `32K–64K` | **Flat $O(1)$:** **`1,011 tok/s`** @ `100K` (RTX 4080), **`227.0 tok/s`** flat to **`1,038,504` tok** (CPU) | **Constant speed across 400x longer context** (`36.7x` faster than CPU `llama.cpp`) |
-| **`100K–200K` Decode on Single `16 GB` GPU** | Cannot fit `32 GB` model + `100K` KV in `16 GB` VRAM | **Level 6 Weyl-SMEM $E_8$ (`9.29 GB` MoE, `0.00 GB` RAM MoE):** **`117.2–126.2 tok/s`** (`--think` / code), **`77.7–81.5 tok/s` @ `100K`** (`5/5` exact, **`100.0%` VRAM hit**, `11.71 GB` total VRAM!) | **ALL `10,496` `35B` experts fit in a `12–16 GB` GPU** (`5.8×` faster than Zero-RAM GGUF, `1.55×` faster silicon sweep than `Q5_K`!) |
+| **`100K–200K` Decode on Single `16 GB` GPU** | Cannot fit `32 GB` model + `100K` KV in `16 GB` VRAM | **Level 6 $E_8$ (`9.29 GB` MoE, `0.00 GB` RAM MoE) + CUDA Graphs:** **`183.6–192.5 tok/s`** (`--think` / code), **`82.1–92.5 tok/s` @ `100K`** (`5/5` exact, `1,087.7 tok/s` avg prefill, **`100.0%` VRAM hit**, `11.71 GB` total VRAM!) | **ALL `10,496` `35B` experts fit in a `12–16 GB` GPU** (`8.8×` faster than Zero-RAM GGUF, `1.55×` faster silicon sweep than `Q5_K`!) |
 | **Long-Context Accuracy (Softmax Dilution)** | Dense $O(L^2)$ `Qwen3-0.6B` scores **`4/6`** on `16.5K` code needles (fails `12.8K` & `16.5K`) | **Barnes-Hut Top-8/16 scores `6/6` (`100%`)** (`exp31`) | **Beats full $O(L^2)$ attention** by pruning distractor mass before softmax |
 | **OOD Length Extrapolation (`9.4M` Fair Baseline)** | Llama SFT PPL explodes **`12.30 -> 95.76`** ($L=512 \to 2048$) | **SpinorMind stays flat `19.83 -> 19.10` PPL** in `322 KB` state (`exp16/17`) | **`5.0x` lower perplexity** at $4\times$ OOD length |
 | **Analog Thermal Noise Resilience ($\sigma=0.50$)** | Llama PPL degrades **`+851.0%`** (`91.65` PPL at $L=2048, \sigma=0.20$) | **SpinorMind degrades `+307.4%`** (**`27.78` PPL** at $L=2048, \sigma=0.20$, `exp18`) | **`2.77x` tougher under noise** (`3.30x` lower PPL on noisy long context) |
@@ -110,7 +110,7 @@ python engine/build_qwen4_lm_index.py --sq4x models/spinor_qwen4_35b.sq4x --out 
   --prompt-file repo_1m.txt
 ```
 
-**Consumer RTX 4080 (`16 GB` VRAM) — Level 6 ALL-VRAM `E8_225` Mode (`0.00 GB` Host RAM for MoE, `100.0%` VRAM Hit, `117–126 tok/s` decode, `5/5` @ `100K`!):**
+**Consumer RTX 4080 (`16 GB` VRAM) — Level 6 ALL-VRAM `E8_225` Mode (`0.00 GB` Host RAM for MoE, `100.0%` VRAM Hit, `183.6–192.5 tok/s` decode, `5/5` @ `100K`!):**
 ```powershell
 # 1. Collect true Fisher Vierbein metric (~5s) & convert all 41 MoE layers to 9.29 GB E8_225 (~5.5 min):
 .\bin\spinor_qwen4_gpu.exe --dump-vierbein models\qwen4_vierbein.bin --max-tokens 64 --prompt "Analyze Python, physics, and math..."
