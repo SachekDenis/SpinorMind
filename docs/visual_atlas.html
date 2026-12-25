@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpinorMind — Interactive Multi-Level Visual Atlas</title>
+<style>
+  :root { --bg:#0b1120; --card:#111827; --border:#1f2937; --text:#f1f5f9; --muted:#94a3b8; --accent:#38bdf8; --ok:#34d399; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Inter,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+  header { padding:28px 32px 20px; border-bottom:1px solid var(--border); background:linear-gradient(135deg,#0f172a,#1e1b4b); }
+  header h1 { margin:0 0 6px; font-size:26px; letter-spacing:-0.02em; }
+  header p { margin:0; color:var(--muted); font-size:14px; max-width:960px; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px; padding:18px 32px; background:#0f172a; border-bottom:1px solid var(--border); }
+  .kpi { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px 16px; }
+  .kpi .v { font-size:20px; font-weight:800; color:var(--accent); }
+  .kpi .l { font-size:12px; color:var(--muted); margin-top:2px; }
+  .kpi.ok .v { color:var(--ok); }
+  nav.tabs { display:flex; flex-wrap:wrap; gap:8px; padding:16px 32px; background:#0b1120; border-bottom:1px solid var(--border); position:sticky; top:0; z-index:10; }
+  button.tab { background:var(--card); color:var(--muted); border:1px solid var(--border); border-radius:8px; padding:9px 14px; font-size:12.5px; font-weight:600; cursor:pointer; transition:all .15s; }
+  button.tab:hover { color:var(--text); border-color:var(--accent); }
+  button.tab.active { background:#1d4ed8; color:#fff; border-color:#3b82f6; }
+  button.tab.all-btn { margin-left:auto; background:#0f766e; color:#fff; border-color:#14b8a6; }
+  main { padding:24px 32px 48px; max-width:1360px; margin:0 auto; }
+  .panel { display:none; margin-bottom:32px; }
+  .panel.active, body.show-all .panel { display:block; }
+  .panel-head h2 { margin:0 0 4px; font-size:19px; }
+  .panel-head p { margin:0 0 14px; color:var(--muted); font-size:13.5px; }
+  .svg-frame { background:#ffffff; border-radius:12px; padding:12px; box-shadow:0 12px 32px rgba(0,0,0,.45); overflow-x:auto; }
+  .svg-frame svg { width:100%; height:auto; display:block; }
+  footer { text-align:center; padding:18px; color:var(--muted); font-size:12px; border-top:1px solid var(--border); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Spinor Fields Are All Attention Needed — Visual Atlas</h1>
+  <p>Interactive multi-level explorer covering all 5 physical levels, live 1,038,504-token (1M) CPU/Laptop proofs, 1,011 tok/s prefill &amp; 73-82 tok/s decode RTX 4080 V6.3 benchmarks, micro-physics ablations, and post-CMOS hardware isomorphism.</p>
+</header>
+<div class="kpis">
+  <div class="kpi ok"><div class="v">1,038,504 tok (7/7)</div><div class="l">Live 1M CPU Proof (227 tok/s, 273 MB StateRAM)</div></div>
+  <div class="kpi"><div class="v">5.6 - 7.6 GB RAM</div><div class="l">35B MoE @ 1M Context on Pure CPU (0 GPU)</div></div>
+  <div class="kpi"><div class="v">1,011 / 82 tok/s</div><div class="l">RTX 4080 V6.3 @ 100K Prefill / Decode (5/5 vs V5 4/5)</div></div>
+  <div class="kpi ok"><div class="v">0.25 GB Host RAM</div><div class="l">RTX 4080 Zero-RAM NVMe @ 138K (6/6 @ 204K)</div></div>
+  <div class="kpi"><div class="v">100% (864/864)</div><div class="l">CFL Lyapunov Monotonic Descent &amp; 2.77x Noise Margin</div></div>
+</div>
+<nav class="tabs">
+  <button class="tab active" onclick="showTab('level0', this)">Overview: All 5 Physical Levels</button><button class="tab" onclick="showTab('level12', this)">Levels 1 &amp; 2: Micro-Physics &amp; Lyapunov Proofs</button><button class="tab" onclick="showTab('level34', this)">Levels 3 &amp; 4: NoPE Barnes-Hut Mechanics (V6.2)</button><button class="tab" onclick="showTab('scaling', this)">Live 1,038,504-Token (1M) Flat O(1) Scaling</button><button class="tab" onclick="showTab('level5', this)">Level 5: Memory Thermodynamics &amp; Ablations</button><button class="tab" onclick="showTab('hardware', this)">Hardware-Physics Isomorphism Roadmap</button>
+  <button class="tab all-btn" onclick="toggleAll(this)">Show All 6 Figures</button>
+</nav>
+<main>
+  <section id="panel-level0" class="panel active">
+  <div class="panel-head"><h2>Overview: All 5 Physical Levels</h2><p>Master map connecting Unitary SU(2) Micro-Dynamics, CFL Lyapunov Free Energy, UV/IR Spectral Splitting, Self-Adapting NoPE Barnes-Hut (V6.2), and Physical Memory Thermodynamics.</p></div>
+  <div class="svg-frame"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1220 760" width="1220" height="760" style="background:#FFFFFF;font-family:Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+<defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#475569"/>
+  </marker>
+  <marker id="arr_blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#1D4ED8"/>
+  </marker>
+  <marker id="arr_teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0F766E"/>
+  </marker>
+  <marker id="arr_red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#B91C1C"/>
+  </marker>
+</defs>
+<rect width="1220" height="760" fill="#FFFFFF"/>
+<text x="610.0" y="36.0" font-size="20" font-weight="700" fill="#0F172A" text-anchor="middle">Figure 1. SpinorMind: Unified Five-Level Field-Theoretic Architecture</text>
+<text x="610.0" y="58.0" font-size="13" font-weight="400" fill="#475569" text-anchor="middle">From Gauge-Invariant Micro-Dynamics to Million-Token Self-Adapting Barnes-Hut &amp; Physical Memory Thermodynamics</text>
+<rect x="40.0" y="84.0" width="870.0" height="114.0" rx="10" fill="#F8FAFC" stroke="#6D28D9" stroke-width="1.6"/>
+<rect x="40.0" y="84.0" width="108.0" height="114.0" rx="10" fill="#EDE9FE" stroke="#6D28D9" stroke-width="1.6"/>
+<text x="94.0" y="132.0" font-size="14" font-weight="800" fill="#6D28D9" text-anchor="middle">LEVEL 5</text>
+<text x="94.0" y="152.0" font-size="11" font-weight="600" fill="#475569" text-anchor="middle">Hardware</text>
+<text x="166.0" y="112.0" font-size="15" font-weight="700" fill="#0F172A" text-anchor="start">Physical Memory Thermodynamics</text>
+<text x="166.0" y="135.0" font-size="10.6" font-weight="400" fill="#475569" text-anchor="start">3-Tier Residency by Access Entropy: Tier 0 Hot Core (2.27 GB) | Tier 1 Lagrange-Opt Zipf MoE | Tier 2 Direct-NVMe PLE (11.52 GB, 0 RAM)</text>
+<rect x="166.0" y="149.0" width="726.0" height="34.0" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<text x="178.0" y="170.0" font-size="10.6" font-weight="600" fill="#6D28D9" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Code', Consolas, monospace">min sum s_l m(c_l) s.t. sum s_l c_l = B  =&gt;  c_l = const (92-96.5% Zipf hit)</text>
+<rect x="928.0" y="84.0" width="252.0" height="114.0" rx="10" fill="#EDE9FE" stroke="#6D28D9" stroke-width="1.4"/>
+<text x="1054.0" y="110.0" font-size="10" font-weight="700" fill="#6D28D9" text-anchor="middle">VERIFIED PROOF</text>
+<rect x="942.0" y="120.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#6D28D9" stroke-width="1.0"/>
+<text x="1054.0" y="140.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">1M ctx in 5.6-7.6 GB RAM</text>
+<rect x="942.0" y="157.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#6D28D9" stroke-width="1.0"/>
+<text x="1054.0" y="177.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">0.25 GB RAM Zero-RAM GPU</text>
+<line x1="475.0" y1="199.0" x2="475.0" y2="212.0" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+<line x1="505.0" y1="213.0" x2="505.0" y2="200.0" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="40.0" y="214.0" width="870.0" height="114.0" rx="10" fill="#F8FAFC" stroke="#1D4ED8" stroke-width="1.6"/>
+<rect x="40.0" y="214.0" width="108.0" height="114.0" rx="10" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.6"/>
+<text x="94.0" y="262.0" font-size="14" font-weight="800" fill="#1D4ED8" text-anchor="middle">LEVEL 4</text>
+<text x="94.0" y="282.0" font-size="11" font-weight="600" fill="#475569" text-anchor="middle">Global Field</text>
+<text x="166.0" y="242.0" font-size="15" font-weight="700" fill="#0F172A" text-anchor="start">Self-Adapting Astrophysical Barnes-Hut (NoPE Space)</text>
+<text x="166.0" y="265.0" font-size="10.6" font-weight="400" fill="#475569" text-anchor="start">3-Level Semantic-IVF (192d NoPE) + Partial-RoPE YaRN (4x) + Coherence Wavefront + Entropy Top-P + Random-Phase Far-Field</text>
+<rect x="166.0" y="279.0" width="726.0" height="34.0" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<text x="178.0" y="300.0" font-size="10.6" font-weight="600" fill="#1D4ED8" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Code', Consolas, monospace">K_dyn = clamp(ceil(2.2 * exp(H)), 40, K_max)  |  s_c^FF = (q.k_mean)/sqrt(d) + 0.25 ln(N_rem)</text>
+<rect x="928.0" y="214.0" width="252.0" height="114.0" rx="10" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.4"/>
+<text x="1054.0" y="240.0" font-size="10" font-weight="700" fill="#1D4ED8" text-anchor="middle">VERIFIED PROOF</text>
+<rect x="942.0" y="250.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.0"/>
+<text x="1054.0" y="270.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">1,011 / 82 tok/s @ 100K (4080)</text>
+<rect x="942.0" y="287.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.0"/>
+<text x="1054.0" y="307.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">1,038,504 tok: 7/7 PASS (CPU)</text>
+<line x1="475.0" y1="329.0" x2="475.0" y2="342.0" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+<line x1="505.0" y1="343.0" x2="505.0" y2="330.0" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="40.0" y="344.0" width="870.0" height="114.0" rx="10" fill="#F8FAFC" stroke="#0F766E" stroke-width="1.6"/>
+<rect x="40.0" y="344.0" width="108.0" height="114.0" rx="10" fill="#CCFBF1" stroke="#0F766E" stroke-width="1.6"/>
+<text x="94.0" y="392.0" font-size="14" font-weight="800" fill="#0F766E" text-anchor="middle">LEVEL 3</text>
+<text x="94.0" y="412.0" font-size="11" font-weight="600" fill="#475569" text-anchor="middle">Scale Split</text>
+<text x="166.0" y="372.0" font-size="15" font-weight="700" fill="#0F172A" text-anchor="start">UV/IR Spectral Field Splitting &amp; Semantic Crystal</text>
+<text x="166.0" y="395.0" font-size="10.6" font-weight="400" fill="#475569" text-anchor="start">Wilsonian Scale Split: Exact UV Ring (16-32 tok in L1/SRAM) + Sparse Lossless IR (4KB Q8_0 Pages) + Semantic Product-Key Crystal</text>
+<rect x="166.0" y="409.0" width="726.0" height="34.0" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<text x="178.0" y="430.0" font-size="10.6" font-weight="600" fill="#0F766E" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Code', Consolas, monospace">Solves O(1) Wall (2% -&gt; 100% 64K recall) | Beats Full O(L^2) on 16.5K needles (6/6 vs 4/6)</text>
+<rect x="928.0" y="344.0" width="252.0" height="114.0" rx="10" fill="#CCFBF1" stroke="#0F766E" stroke-width="1.4"/>
+<text x="1054.0" y="370.0" font-size="10" font-weight="700" fill="#0F766E" text-anchor="middle">VERIFIED PROOF</text>
+<rect x="942.0" y="380.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.0"/>
+<text x="1054.0" y="400.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">768x KV Compression (512 KB)</text>
+<rect x="942.0" y="417.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.0"/>
+<text x="1054.0" y="437.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">98.34% Paraphrase Recall</text>
+<line x1="475.0" y1="459.0" x2="475.0" y2="472.0" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+<line x1="505.0" y1="473.0" x2="505.0" y2="460.0" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="40.0" y="474.0" width="870.0" height="114.0" rx="10" fill="#F8FAFC" stroke="#B45309" stroke-width="1.6"/>
+<rect x="40.0" y="474.0" width="108.0" height="114.0" rx="10" fill="#FEF3C7" stroke="#B45309" stroke-width="1.6"/>
+<text x="94.0" y="522.0" font-size="14" font-weight="800" fill="#B45309" text-anchor="middle">LEVEL 2</text>
+<text x="94.0" y="542.0" font-size="11" font-weight="600" fill="#475569" text-anchor="middle">Thinking</text>
+<text x="166.0" y="502.0" font-size="15" font-weight="700" fill="#0F172A" text-anchor="start">CFL-Stabilized Variational Lyapunov Reasoning</text>
+<text x="166.0" y="525.0" font-size="10.6" font-weight="400" fill="#475569" text-anchor="start">Conservative Gradient Relaxation on Explicit Scalar Helmholtz Free Energy F(z; x) with Symmetric Coupling W_sym and Adaptive CFL Step Control</text>
+<rect x="166.0" y="539.0" width="726.0" height="34.0" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<text x="178.0" y="560.0" font-size="10.6" font-weight="600" fill="#B45309" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Code', Consolas, monospace">z^(k+1) = z^(k) - eta_k grad F(z^(k); x)   =&gt;   F(z^(k+1)) &lt;= F(z^(k)) - (eta_k/2) ||grad F||^2</text>
+<rect x="928.0" y="474.0" width="252.0" height="114.0" rx="10" fill="#FEF3C7" stroke="#B45309" stroke-width="1.4"/>
+<text x="1054.0" y="500.0" font-size="10" font-weight="700" fill="#B45309" text-anchor="middle">VERIFIED PROOF</text>
+<rect x="942.0" y="510.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#B45309" stroke-width="1.0"/>
+<text x="1054.0" y="530.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">100.0% Monotonic (864/864)</text>
+<rect x="942.0" y="547.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#B45309" stroke-width="1.0"/>
+<text x="1054.0" y="567.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">100% Math / 95% OOD RAG</text>
+<line x1="475.0" y1="589.0" x2="475.0" y2="602.0" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+<line x1="505.0" y1="603.0" x2="505.0" y2="590.0" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="40.0" y="604.0" width="870.0" height="114.0" rx="10" fill="#F8FAFC" stroke="#4338CA" stroke-width="1.6"/>
+<rect x="40.0" y="604.0" width="108.0" height="114.0" rx="10" fill="#E0E7FF" stroke="#4338CA" stroke-width="1.6"/>
+<text x="94.0" y="652.0" font-size="14" font-weight="800" fill="#4338CA" text-anchor="middle">LEVEL 1</text>
+<text x="94.0" y="672.0" font-size="11" font-weight="600" fill="#475569" text-anchor="middle">Local Core</text>
+<text x="166.0" y="632.0" font-size="15" font-weight="700" fill="#0F172A" text-anchor="start">Micro-Dynamics: SU(2) Spinor Gauge &amp; Gilbert Dissipation</text>
+<text x="166.0" y="655.0" font-size="10.6" font-weight="400" fill="#475569" text-anchor="start">Norm-Preserving Unitary Precession U(w) in SU(2) Coupled with Rank-1 Orthogonal Erasure &amp; Selective Write (Landau-Lifshitz-Gilbert Analog)</text>
+<rect x="166.0" y="669.0" width="726.0" height="34.0" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<text x="178.0" y="690.0" font-size="10.6" font-weight="600" fill="#4338CA" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Code', Consolas, monospace">Psi_t = (I - beta_t k_t k_t^H) exp(i w_t . sigma) Psi_{t-1} + beta_t v_t k_t^H</text>
+<rect x="928.0" y="604.0" width="252.0" height="114.0" rx="10" fill="#E0E7FF" stroke="#4338CA" stroke-width="1.4"/>
+<text x="1054.0" y="630.0" font-size="10" font-weight="700" fill="#4338CA" text-anchor="middle">VERIFIED PROOF</text>
+<rect x="942.0" y="640.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.0"/>
+<text x="1054.0" y="660.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">100.0% D4 Tracking (L=1024)</text>
+<rect x="942.0" y="677.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.0"/>
+<text x="1054.0" y="697.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">2.77x Thermal Noise Margin</text>
+<text x="610.0" y="744.0" font-size="11.5" font-weight="500" fill="#475569" text-anchor="middle">Every level is governed by a physical invariant (unitarity, Lyapunov descent, spectral separation, phase coherence, memory entropy) rather than ad-hoc heuristics.</text>
+
+</svg>
+</div>
+</section>
+<section id="panel-level12" class="panel">
+  <div class="panel-head"><h2>Levels 1 &amp; 2: Micro-Physics &amp; Lyapunov Proofs</h2><p>Exact verified measurements (exp8, exp16-18, exp22-23): flat O(1) extrapolation (19.1 vs 95.8 PPL), 2.77x thermal analog noise resilience, 100% D4 state tracking, and 864/864 monotonic Lyapunov descent.</p></div>
+  <div class="svg-frame"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1220 480" width="1220" height="480" style="background:#FFFFFF;font-family:Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+<defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#475569"/>
+  </marker>
+  <marker id="arr_blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#1D4ED8"/>
+  </marker>
+  <marker id="arr_teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0F766E"/>
+  </marker>
+  <marker id="arr_red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#B91C1C"/>
+  </marker>
+</defs>
+<rect width="1220" height="480" fill="#FFFFFF"/>
+<text x="610.0" y="32.0" font-size="18" font-weight="700" fill="#0F172A" text-anchor="middle">Figure 2. Levels 1 &amp; 2 Empirical Proofs: Extrapolation, Analog Noise Resilience, and Lyapunov Convergence</text>
+<text x="610.0" y="52.0" font-size="12" font-weight="400" fill="#475569" text-anchor="middle">Parameter-Matched 9.4M Llama Baseline vs. SpinorMind Physical Emulator (Exact Measurements from exp8, exp16-18, exp22-23)</text>
+<rect x="45.0" y="72.0" width="371.0" height="393.0" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="227.5" y="92.0" font-size="13.5" font-weight="700" fill="#0F172A" text-anchor="middle">(A) Length Extrapolation (9.4M Params)</text>
+<rect x="97.0" y="116.0" width="289.0" height="260.0" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<line x1="97.0" y1="376.0" x2="386.0" y2="376.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="91.0" y="380.0" font-size="10" font-weight="400" fill="#475569" text-anchor="end">0</text>
+<line x1="97.0" y1="324.0" x2="386.0" y2="324.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="91.0" y="328.0" font-size="10" font-weight="400" fill="#475569" text-anchor="end">20</text>
+<line x1="97.0" y1="272.0" x2="386.0" y2="272.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="91.0" y="276.0" font-size="10" font-weight="400" fill="#475569" text-anchor="end">40</text>
+<line x1="97.0" y1="220.0" x2="386.0" y2="220.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="91.0" y="224.0" font-size="10" font-weight="400" fill="#475569" text-anchor="end">60</text>
+<line x1="97.0" y1="168.0" x2="386.0" y2="168.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="91.0" y="172.0" font-size="10" font-weight="400" fill="#475569" text-anchor="end">80</text>
+<line x1="97.0" y1="116.0" x2="386.0" y2="116.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="91.0" y="120.0" font-size="10" font-weight="400" fill="#475569" text-anchor="end">100</text>
+<text x="63.0" y="246.0" font-size="10.5" font-weight="600" fill="#475569" text-anchor="middle" transform="rotate(-90 63.0 246.0)">Validation PPL (lower = better)</text>
+<line x1="115.0" y1="116.0" x2="115.0" y2="376.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="115.0" y="392.0" font-size="10.5" font-weight="600" fill="#0F172A" text-anchor="middle">L=256</text>
+<line x1="199.3" y1="116.0" x2="199.3" y2="376.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="199.3" y="392.0" font-size="10.5" font-weight="600" fill="#0F172A" text-anchor="middle">L=512</text>
+<line x1="283.7" y1="116.0" x2="283.7" y2="376.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="283.7" y="392.0" font-size="10.5" font-weight="600" fill="#0F172A" text-anchor="middle">L=1024</text>
+<line x1="368.0" y1="116.0" x2="368.0" y2="376.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="368.0" y="392.0" font-size="10.5" font-weight="600" fill="#0F172A" text-anchor="middle">L=2048</text>
+<polyline points="115.0,323.1 199.3,330.1 283.7,267.5 368.0,174.9" fill="none" stroke="#B91C1C" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5,4"/>
+<polyline points="115.0,341.2 199.3,344.0 283.7,296.2 368.0,127.0" fill="none" stroke="#B91C1C" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="115.0,308.2 199.3,315.4 283.7,305.8 368.0,313.7" fill="none" stroke="#1D4ED8" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5,4"/>
+<polyline points="115.0,324.3 199.3,324.4 283.7,327.0 368.0,326.3" fill="none" stroke="#1D4ED8" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="115.0" cy="341.2" r="4.2" fill="#B91C1C" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="115.0" cy="324.3" r="4.2" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="199.3" cy="344.0" r="4.2" fill="#B91C1C" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="199.3" cy="324.4" r="4.2" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="283.7" cy="296.2" r="4.2" fill="#B91C1C" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="283.7" cy="327.0" r="4.2" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="368.0" cy="127.0" r="4.2" fill="#B91C1C" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="368.0" cy="326.3" r="4.2" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.5"/>
+<text x="362.0" y="119.0" font-size="10" font-weight="700" fill="#B91C1C" text-anchor="end">95.8 (OOD collapse)</text>
+<text x="362.0" y="343.3" font-size="10" font-weight="700" fill="#1D4ED8" text-anchor="end">19.1 (flat O(1), 322 KB)</text>
+<line x1="97.0" y1="427.0" x2="119.0" y2="427.0" stroke="#B91C1C" stroke-width="2.8"/>
+<text x="125.0" y="431.0" font-size="10" font-weight="600" fill="#B91C1C" text-anchor="start">Llama SFT (dash=Pretrain)</text>
+<line x1="97.0" y1="445.0" x2="119.0" y2="445.0" stroke="#1D4ED8" stroke-width="2.8"/>
+<text x="125.0" y="449.0" font-size="10" font-weight="600" fill="#1D4ED8" text-anchor="start">SpinorMind SFT (dash=Pretrain)</text>
+<rect x="425.0" y="72.0" width="371.0" height="393.0" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="607.5" y="92.0" font-size="13.5" font-weight="700" fill="#0F172A" text-anchor="middle">(B) Analog Thermal Noise Stress (exp18)</text>
+<rect x="481.0" y="116.0" width="285.0" height="260.0" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<line x1="481.0" y1="376.0" x2="766.0" y2="376.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="475.0" y="380.0" font-size="9.5" font-weight="400" fill="#475569" text-anchor="end">+0%</text>
+<line x1="481.0" y1="318.2" x2="766.0" y2="318.2" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="475.0" y="322.2" font-size="9.5" font-weight="400" fill="#475569" text-anchor="end">+200%</text>
+<line x1="481.0" y1="260.4" x2="766.0" y2="260.4" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="475.0" y="264.4" font-size="9.5" font-weight="400" fill="#475569" text-anchor="end">+400%</text>
+<line x1="481.0" y1="202.7" x2="766.0" y2="202.7" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="475.0" y="206.7" font-size="9.5" font-weight="400" fill="#475569" text-anchor="end">+600%</text>
+<line x1="481.0" y1="144.9" x2="766.0" y2="144.9" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="475.0" y="148.9" font-size="9.5" font-weight="400" fill="#475569" text-anchor="end">+800%</text>
+<line x1="481.0" y1="116.0" x2="766.0" y2="116.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="475.0" y="120.0" font-size="9.5" font-weight="400" fill="#475569" text-anchor="end">+900%</text>
+<line x1="493.0" y1="116.0" x2="493.0" y2="376.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="493.0" y="392.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">σ=0.0</text>
+<line x1="545.2" y1="116.0" x2="545.2" y2="376.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="545.2" y="392.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">σ=0.1</text>
+<line x1="597.4" y1="116.0" x2="597.4" y2="376.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="597.4" y="392.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">σ=0.2</text>
+<line x1="649.6" y1="116.0" x2="649.6" y2="376.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="649.6" y="392.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">σ=0.3</text>
+<line x1="701.8" y1="116.0" x2="701.8" y2="376.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="701.8" y="392.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">σ=0.4</text>
+<line x1="754.0" y1="116.0" x2="754.0" y2="376.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="754.0" y="392.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">σ=0.5</text>
+<polyline points="493.0,376.0 519.1,375.6 545.2,374.4 597.4,368.4 675.7,331.6 754.0,130.1" fill="none" stroke="#B91C1C" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="493.0,376.0 519.1,375.8 545.2,375.0 597.4,371.4 675.7,353.8 754.0,287.2" fill="none" stroke="#0F766E" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="493.0" cy="376.0" r="4.2" fill="#B91C1C" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="493.0" cy="376.0" r="4.2" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="519.1" cy="375.6" r="4.2" fill="#B91C1C" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="519.1" cy="375.8" r="4.2" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="545.2" cy="374.4" r="4.2" fill="#B91C1C" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="545.2" cy="375.0" r="4.2" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="597.4" cy="368.4" r="4.2" fill="#B91C1C" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="597.4" cy="371.4" r="4.2" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="675.7" cy="331.6" r="4.2" fill="#B91C1C" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="675.7" cy="353.8" r="4.2" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="754.0" cy="130.1" r="4.2" fill="#B91C1C" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="754.0" cy="287.2" r="4.2" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<text x="748.0" y="122.1" font-size="10.5" font-weight="700" fill="#B91C1C" text-anchor="end">+851% (Llama)</text>
+<text x="748.0" y="277.2" font-size="10.5" font-weight="700" fill="#0F766E" text-anchor="end">+307% (2.77x tougher!)</text>
+<rect x="493.0" y="128.0" width="185.0" height="52.0" rx="6" fill="#CCFBF1" stroke="#0F766E" stroke-width="1.1"/>
+<text x="501.0" y="146.0" font-size="10" font-weight="700" fill="#0F766E" text-anchor="start">Combined L=2048, σ=0.20:</text>
+<text x="501.0" y="162.0" font-size="10" font-weight="700" fill="#0F172A" text-anchor="start">Spinor: 27.78 vs Llama: 91.65</text>
+<text x="501.0" y="175.0" font-size="9.5" font-weight="600" fill="#0F766E" text-anchor="start">(3.30x lower perplexity)</text>
+<line x1="481.0" y1="427.0" x2="503.0" y2="427.0" stroke="#B91C1C" stroke-width="2.8"/>
+<text x="509.0" y="431.0" font-size="10" font-weight="600" fill="#B91C1C" text-anchor="start">Llama PPL Degradation (%)</text>
+<line x1="481.0" y1="445.0" x2="503.0" y2="445.0" stroke="#0F766E" stroke-width="2.8"/>
+<text x="509.0" y="449.0" font-size="10" font-weight="600" fill="#0F766E" text-anchor="start">SpinorMind Unitary SU(2) (%)</text>
+<rect x="805.0" y="72.0" width="385.0" height="393.0" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="997.5" y="92.0" font-size="13.5" font-weight="700" fill="#0F172A" text-anchor="middle">(C) State Tracking &amp; CFL Lyapunov Proofs</text>
+<text x="819.0" y="135.0" font-size="10.5" font-weight="700" fill="#0F172A" text-anchor="start">D4 SU(2) Track (L=1024)</text>
+<rect x="819.0" y="140.0" width="185.0" height="13.0" rx="4" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="819.0" y="140.0" width="185.0" height="13.0" rx="4" fill="#4338CA" stroke="none" stroke-width="1.2"/>
+<text x="1014.0" y="151.0" font-size="10.5" font-weight="700" fill="#4338CA" text-anchor="start">100.0% (1,496 p)</text>
+<text x="819.0" y="181.0" font-size="10.5" font-weight="700" fill="#0F172A" text-anchor="start">CFL Lyapunov Monotonic</text>
+<rect x="819.0" y="186.0" width="185.0" height="13.0" rx="4" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="819.0" y="186.0" width="185.0" height="13.0" rx="4" fill="#B45309" stroke="none" stroke-width="1.2"/>
+<text x="1014.0" y="197.0" font-size="10.5" font-weight="700" fill="#B45309" text-anchor="start">100.0% (864/864)</text>
+<text x="819.0" y="227.0" font-size="10.5" font-weight="700" fill="#0F172A" text-anchor="start">V5 4-Var Math (3.74M)</text>
+<rect x="819.0" y="232.0" width="185.0" height="13.0" rx="4" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="819.0" y="232.0" width="185.0" height="13.0" rx="4" fill="#15803D" stroke="none" stroke-width="1.2"/>
+<text x="1014.0" y="243.0" font-size="10.5" font-weight="700" fill="#15803D" text-anchor="start">100.0% unseen</text>
+<text x="819.0" y="273.0" font-size="10.5" font-weight="700" fill="#0F172A" text-anchor="start">V5 RAG-5 / OOD-10</text>
+<rect x="819.0" y="278.0" width="185.0" height="13.0" rx="4" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="819.0" y="278.0" width="175.8" height="13.0" rx="4" fill="#0F766E" stroke="none" stroke-width="1.2"/>
+<text x="1014.0" y="289.0" font-size="10.5" font-weight="700" fill="#0F766E" text-anchor="start">100% / 95% OOD</text>
+<text x="819.0" y="319.0" font-size="10.5" font-weight="700" fill="#0F172A" text-anchor="start">CFL 4-Hop @ K=64 (8x)</text>
+<rect x="819.0" y="324.0" width="185.0" height="13.0" rx="4" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="819.0" y="324.0" width="179.6" height="13.0" rx="4" fill="#1D4ED8" stroke="none" stroke-width="1.2"/>
+<text x="1014.0" y="335.0" font-size="10.5" font-weight="700" fill="#1D4ED8" text-anchor="start">97.1% (no cycles)</text>
+<text x="819.0" y="365.0" font-size="10.5" font-weight="700" fill="#0F172A" text-anchor="start">S4 Gauge: g=0 -&gt; g!=0</text>
+<rect x="819.0" y="370.0" width="185.0" height="13.0" rx="4" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="819.0" y="370.0" width="47.0" height="13.0" rx="4" fill="#6D28D9" stroke="none" stroke-width="1.2"/>
+<text x="1014.0" y="381.0" font-size="10.5" font-weight="700" fill="#6D28D9" text-anchor="start">4.4% -&gt; 25.4% (5.7x)</text>
+<rect x="819.0" y="409.0" width="355.0" height="48.0" rx="6" fill="#FFFFFF" stroke="#B45309" stroke-width="1.2"/>
+<text x="829.0" y="427.0" font-size="10.5" font-weight="700" fill="#B45309" text-anchor="start">Bare-Metal C++20/AVX2 V5 Emulator (exp23):</text>
+<text x="827.0" y="445.0" font-size="9.6" font-weight="600" fill="#0F172A" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Code', Consolas, monospace">2,692 tok/s (mmap) | 1,151 tok/s (NVMe) | r=0.999982</text>
+
+</svg>
+</div>
+</section>
+<section id="panel-level34" class="panel">
+  <div class="panel-head"><h2>Levels 3 &amp; 4: NoPE Barnes-Hut Mechanics (V6.2)</h2><p>How 25% RoPE / 75% NoPE symmetry eliminates bounding-box dilation and window brittleness via 3-Level Semantic-IVF, Round-Robin Coherence Wavefront, Entropy Top-P, and Random-Phase Far-Field Multipoles.</p></div>
+  <div class="svg-frame"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1220 720" width="1220" height="720" style="background:#FFFFFF;font-family:Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+<defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#475569"/>
+  </marker>
+  <marker id="arr_blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#1D4ED8"/>
+  </marker>
+  <marker id="arr_teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0F766E"/>
+  </marker>
+  <marker id="arr_red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#B91C1C"/>
+  </marker>
+</defs>
+<rect width="1220" height="720" fill="#FFFFFF"/>
+<text x="610.0" y="34.0" font-size="18.5" font-weight="700" fill="#0F172A" text-anchor="middle">Figure 3. Self-Adapting Astrophysical Barnes-Hut in 192-dim Position-Invariant NoPE Space (V6.3)</text>
+<text x="610.0" y="55.0" font-size="12" font-weight="400" fill="#475569" text-anchor="middle">Exploiting Qwen4's 25% RoPE / 75% NoPE Symmetry to Eliminate Window-Size Brittleness and Bounding-Box Dilation up to 1M+ Tokens</text>
+<rect x="40.0" y="76.0" width="1140.0" height="122.0" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="60.0" y="100.0" font-size="14" font-weight="700" fill="#0F172A" text-anchor="start">1. Physical Symmetry of Each 256-Dim Qwen4 Attention Head (d_head = 256)</text>
+<rect x="60.0" y="114.0" width="275.0" height="66.0" rx="8" fill="#FEF3C7" stroke="#B45309" stroke-width="1.6"/>
+<text x="197.0" y="136.0" font-size="13" font-weight="800" fill="#B45309" text-anchor="middle">Dims [0 .. 63]  (25%)</text>
+<text x="197.0" y="154.0" font-size="12" font-weight="700" fill="#0F172A" text-anchor="middle">RoPE Phase Lattice</text>
+<text x="197.0" y="171.0" font-size="10.5" font-weight="600" fill="#B45309" text-anchor="middle">Partial-RoPE YaRN 4.0x (1M ctx)</text>
+<rect x="348.0" y="114.0" width="812.0" height="66.0" rx="8" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.6"/>
+<text x="754.0" y="136.0" font-size="13.5" font-weight="800" fill="#1D4ED8" text-anchor="middle">Dims [64 .. 255]  (75% of Head Capacity — Strictly Position-Invariant NoPE Semantic Field!)</text>
+<text x="754.0" y="155.0" font-size="11.2" font-weight="500" fill="#0F172A" text-anchor="middle">Zero positional rotation -&gt; Semantic IVF Cones (128-256 clusters) &amp; Wavefront Cosine Coherence cos_NoPE(a, b) never degrade at 1,000,000 tokens!</text>
+<text x="754.0" y="172.0" font-size="10.5" font-weight="600" fill="#1D4ED8" text-anchor="middle">Native attention scale 1/sqrt(256) preserved untouched  |  4KB Q8_0 NVMe Pages (8 tok/page) + 640B Leaf Multipoles</text>
+<rect x="40.0" y="218.0" width="555.0" height="226.0" rx="10" fill="#FEE2E2" stroke="#B91C1C" stroke-width="1.4"/>
+<text x="60.0" y="244.0" font-size="14" font-weight="700" fill="#B91C1C" text-anchor="start">2A. Why Rigid Windows Fail (V5 Legacy: [b-1 .. b+3])</text>
+<text x="60.0" y="265.0" font-size="11.5" font-weight="600" fill="#475569" text-anchor="start">Example: 52-line function (~300 tokens = 38 pages) buried in 100K context</text>
+<rect x="60.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#FCA5A5" stroke="#B91C1C" stroke-width="1.2"/>
+<text x="72.5" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">-1</text>
+<rect x="88.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#B45309" stroke="#B45309" stroke-width="1.2"/>
+<text x="101.0" y="306.0" font-size="9.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">def</text>
+<rect x="117.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#FCA5A5" stroke="#B91C1C" stroke-width="1.2"/>
+<text x="129.5" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">+1</text>
+<rect x="145.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#FCA5A5" stroke="#B91C1C" stroke-width="1.2"/>
+<text x="158.0" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">+2</text>
+<rect x="174.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#FCA5A5" stroke="#B91C1C" stroke-width="1.2"/>
+<text x="186.5" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">+3</text>
+<rect x="202.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<rect x="231.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<rect x="259.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<rect x="288.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<rect x="316.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<rect x="345.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<rect x="373.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<rect x="402.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<rect x="430.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<rect x="459.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<rect x="487.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#16A34A" stroke="#14532D" stroke-width="1.2"/>
+<text x="500.0" y="306.0" font-size="9.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">ret</text>
+<rect x="516.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<rect x="544.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<line x1="60.0" y1="330.0" x2="198.0" y2="330.0" stroke="#B91C1C" stroke-width="2.2"/>
+<text x="129.0" y="346.0" font-size="10.5" font-weight="700" fill="#B91C1C" text-anchor="middle">Rigid [b-1..b+3] stops here!</text>
+<text x="499.0" y="346.0" font-size="10.5" font-weight="700" fill="#B91C1C" text-anchor="middle">MISSED return tuple!</text>
+<rect x="60.0" y="364.0" width="515.0" height="64.0" rx="6" fill="#FFFFFF" stroke="#B91C1C" stroke-width="1.0"/>
+<text x="72.0" y="384.0" font-size="11.5" font-weight="700" fill="#B91C1C" text-anchor="start">Two Fundamental Brittleness Modes in V5:</text>
+<text x="72.0" y="402.0" font-size="10.8" font-weight="500" fill="#0F172A" text-anchor="start">1) Fixed +3 page window clips long functions/specs (failed T4 cross-68K synthesis).</text>
+<text x="72.0" y="419.0" font-size="10.8" font-weight="500" fill="#0F172A" text-anchor="start">2) Unselected clusters dropped completely (0 far-field background mass).</text>
+<rect x="625.0" y="218.0" width="555.0" height="226.0" rx="10" fill="#DCFCE7" stroke="#15803D" stroke-width="1.4"/>
+<text x="645.0" y="244.0" font-size="14" font-weight="700" fill="#15803D" text-anchor="start">2B. V6.3 Self-Adapting Coherence Wavefront + Entropy Top-P</text>
+<text x="645.0" y="265.0" font-size="11.5" font-weight="600" fill="#475569" text-anchor="start">Surfs intra-block NoPE coherence (tau=0.65) and halts automatically at file boundary</text>
+<rect x="645.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#86EFAC" stroke="#15803D" stroke-width="1.2"/>
+<text x="657.5" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">~</text>
+<rect x="673.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#B45309" stroke="#B45309" stroke-width="1.2"/>
+<text x="686.0" y="306.0" font-size="9.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">def</text>
+<rect x="702.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#86EFAC" stroke="#15803D" stroke-width="1.2"/>
+<text x="714.5" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">~</text>
+<rect x="730.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#86EFAC" stroke="#15803D" stroke-width="1.2"/>
+<text x="743.0" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">~</text>
+<rect x="759.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#86EFAC" stroke="#15803D" stroke-width="1.2"/>
+<text x="771.5" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">~</text>
+<rect x="787.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#86EFAC" stroke="#15803D" stroke-width="1.2"/>
+<text x="800.0" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">~</text>
+<rect x="816.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#86EFAC" stroke="#15803D" stroke-width="1.2"/>
+<text x="828.5" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">~</text>
+<rect x="844.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#86EFAC" stroke="#15803D" stroke-width="1.2"/>
+<text x="857.0" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">~</text>
+<rect x="873.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#86EFAC" stroke="#15803D" stroke-width="1.2"/>
+<text x="885.5" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">~</text>
+<rect x="901.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#86EFAC" stroke="#15803D" stroke-width="1.2"/>
+<text x="914.0" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">~</text>
+<rect x="930.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#86EFAC" stroke="#15803D" stroke-width="1.2"/>
+<text x="942.5" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">~</text>
+<rect x="958.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#86EFAC" stroke="#15803D" stroke-width="1.2"/>
+<text x="971.0" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">~</text>
+<rect x="987.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#86EFAC" stroke="#15803D" stroke-width="1.2"/>
+<text x="999.5" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">~</text>
+<rect x="1015.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#86EFAC" stroke="#15803D" stroke-width="1.2"/>
+<text x="1028.0" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">~</text>
+<rect x="1044.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#86EFAC" stroke="#15803D" stroke-width="1.2"/>
+<text x="1056.5" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">~</text>
+<rect x="1072.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#16A34A" stroke="#14532D" stroke-width="1.2"/>
+<text x="1085.0" y="306.0" font-size="9.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">ret</text>
+<rect x="1101.0" y="284.0" width="25.0" height="36.0" rx="4" fill="#E2E8F0" stroke="#475569" stroke-width="1.2"/>
+<text x="1113.5" y="306.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">EOF</text>
+<rect x="1129.5" y="284.0" width="25.0" height="36.0" rx="4" fill="#E2E8F0" stroke="#475569" stroke-width="1.2"/>
+<line x1="645.0" y1="330.0" x2="1098.0" y2="330.0" stroke="#15803D" stroke-width="2.2" marker-end="url(#arr_teal)"/>
+<text x="872.0" y="346.0" font-size="10.5" font-weight="700" fill="#15803D" text-anchor="middle">Coherence Wavefront surfs entire semantic block -&gt; stops sharply at next # file:!</text>
+<rect x="645.0" y="364.0" width="515.0" height="64.0" rx="6" fill="#FFFFFF" stroke="#15803D" stroke-width="1.0"/>
+<text x="657.0" y="384.0" font-size="11.5" font-weight="700" fill="#15803D" text-anchor="start">V6.3 Physical Guarantees (5/5 = 100% Bit-Exact, 73-82 tok/s @ 100K):</text>
+<text x="657.0" y="402.0" font-size="10.8" font-weight="500" fill="#0F172A" text-anchor="start">1) Pass A guarantees [ab-2..ab+2] (captures # file: headers, 0 anchor starvation).</text>
+<text x="657.0" y="419.0" font-size="10.8" font-weight="500" fill="#0F172A" text-anchor="start">2) Pass B surfs up to +24 pages via cos_NoPE &gt;= 0.65 within K_dyn = ceil(2.2 e^H).</text>
+<rect x="40.0" y="464.0" width="1140.0" height="232.0" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="60.0" y="490.0" font-size="14" font-weight="700" fill="#0F172A" text-anchor="start">3. Complete V6.3 Sparse Flash Attention Pipeline (8-Warp Coop GPU Decode + VRAM Far-Field Cache)</text>
+<rect x="60.0" y="506.0" width="256.0" height="168.0" rx="8" fill="#CCFBF1" stroke="#0F766E" stroke-width="1.5"/>
+<text x="188.0" y="530.0" font-size="12.5" font-weight="700" fill="#0F766E" text-anchor="middle">Stage 1: UV Near-Field</text>
+<rect x="72.0" y="540.0" width="232.0" height="120.0" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="0.9"/>
+<text x="82.0" y="562.0" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start">Attention Sink (pos 0)</text>
+<text x="82.0" y="583.0" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">+ Exact FP32 Local Ring</text>
+<text x="82.0" y="604.0" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">(last 16-32 tokens)</text>
+<text x="82.0" y="625.0" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Exact dot products,</text>
+<text x="82.0" y="646.0" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">O(1) L1/SRAM latency</text>
+<line x1="318.0" y1="590.0" x2="339.0" y2="590.0" stroke="#475569" stroke-width="2.0" marker-end="url(#arr)"/>
+<rect x="341.0" y="506.0" width="256.0" height="168.0" rx="8" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="469.0" y="530.0" font-size="12.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">Stage 2: 3-Level NoPE IVF</text>
+<rect x="353.0" y="540.0" width="232.0" height="120.0" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="0.9"/>
+<text x="363.0" y="562.0" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start">128-256 NoPE Cones</text>
+<text x="363.0" y="583.0" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">-&gt; 8-Leaf Sub-Multipoles</text>
+<text x="363.0" y="604.0" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">-&gt; Top-K Leaf Anchors</text>
+<text x="363.0" y="625.0" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">O(C) VNNI/AVX2 scan,</text>
+<text x="363.0" y="646.0" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">0 box dilation @ 1M!</text>
+<line x1="599.0" y1="590.0" x2="620.0" y2="590.0" stroke="#475569" stroke-width="2.0" marker-end="url(#arr)"/>
+<rect x="622.0" y="506.0" width="256.0" height="168.0" rx="8" fill="#DCFCE7" stroke="#15803D" stroke-width="1.5"/>
+<text x="750.0" y="530.0" font-size="12.5" font-weight="700" fill="#15803D" text-anchor="middle">Stage 3: Wavefront + Top-P</text>
+<rect x="634.0" y="540.0" width="232.0" height="120.0" rx="6" fill="#FFFFFF" stroke="#15803D" stroke-width="0.9"/>
+<text x="644.0" y="562.0" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Code', Consolas, monospace">H = -sum p_i ln(p_i)</text>
+<text x="644.0" y="583.0" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Code', Consolas, monospace">K_dyn = clamp(2.2 e^H,</text>
+<text x="644.0" y="604.0" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">         40, K_max)</text>
+<text x="644.0" y="625.0" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Round-Robin Core +</text>
+<text x="644.0" y="646.0" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Coherence Surf (0.65)</text>
+<line x1="880.0" y1="590.0" x2="901.0" y2="590.0" stroke="#475569" stroke-width="2.0" marker-end="url(#arr)"/>
+<rect x="903.0" y="506.0" width="256.0" height="168.0" rx="8" fill="#EDE9FE" stroke="#6D28D9" stroke-width="1.5"/>
+<text x="1031.0" y="530.0" font-size="12.5" font-weight="700" fill="#6D28D9" text-anchor="middle">Stage 4: Random-Phase FF</text>
+<rect x="915.0" y="540.0" width="232.0" height="120.0" rx="6" fill="#FFFFFF" stroke="#6D28D9" stroke-width="0.9"/>
+<text x="925.0" y="562.0" font-size="11" font-weight="600" fill="#0F172A" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Code', Consolas, monospace">Unselected clusters c:</text>
+<text x="925.0" y="583.0" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Code', Consolas, monospace">Empirical (k_mean, v_mean)</text>
+<text x="925.0" y="604.0" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Exclude leaf-sampled c!</text>
+<text x="925.0" y="625.0" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">Damped 0.25 ln(N_rem)</text>
+<text x="925.0" y="646.0" font-size="11" font-weight="400" fill="#0F172A" text-anchor="start">-&gt; 0 filler ghosting!</text>
+
+</svg>
+</div>
+</section>
+<section id="panel-scaling" class="panel">
+  <div class="panel-head"><h2>Live 1,038,504-Token (1M) Flat O(1) Scaling</h2><p>Unmodified live trajectories: 1,011 tok/s prefill at 100K (RTX 4080), 874 tok/s at 204K, and 227.0 tok/s flat to 1,038,504 tokens on pure CPU with 273.2 MB StateRAM (&gt;300x-600x compression).</p></div>
+  <div class="svg-frame"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1220 520" width="1220" height="520" style="background:#FFFFFF;font-family:Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+<defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#475569"/>
+  </marker>
+  <marker id="arr_blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#1D4ED8"/>
+  </marker>
+  <marker id="arr_teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0F766E"/>
+  </marker>
+  <marker id="arr_red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#B91C1C"/>
+  </marker>
+</defs>
+<rect width="1220" height="520" fill="#FFFFFF"/>
+<text x="610.0" y="32.0" font-size="18.5" font-weight="700" fill="#0F172A" text-anchor="middle">Figure 4. Live Million-Token (1,038,504 Tokens) Flat O(1) Scaling Proof on Qwen4-35B-A3B</text>
+<text x="610.0" y="53.0" font-size="12" font-weight="400" fill="#475569" text-anchor="middle">Exact Unmodified Telemetry from Live Runs: RTX 4080 16GB (100K V6.3 &amp; 204K) and Pure CPU AVX-512-VNNI (1,038,504 Tokens, 0 GPU)</text>
+<rect x="46.0" y="70.0" width="568.0" height="431.0" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="330.0" y="92.0" font-size="14" font-weight="700" fill="#0F172A" text-anchor="middle">(A) Prefill Throughput vs. Context Length (Log Scale)</text>
+<rect x="112.0" y="114.0" width="474.0" height="297.0" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<line x1="112.0" y1="411.0" x2="586.0" y2="411.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="104.0" y="415.0" font-size="10" font-weight="400" fill="#475569" text-anchor="end">0</text>
+<line x1="112.0" y1="361.5" x2="586.0" y2="361.5" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="104.0" y="365.5" font-size="10" font-weight="400" fill="#475569" text-anchor="end">200</text>
+<line x1="112.0" y1="312.0" x2="586.0" y2="312.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="104.0" y="316.0" font-size="10" font-weight="400" fill="#475569" text-anchor="end">400</text>
+<line x1="112.0" y1="262.5" x2="586.0" y2="262.5" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="104.0" y="266.5" font-size="10" font-weight="400" fill="#475569" text-anchor="end">600</text>
+<line x1="112.0" y1="213.0" x2="586.0" y2="213.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="104.0" y="217.0" font-size="10" font-weight="400" fill="#475569" text-anchor="end">800</text>
+<line x1="112.0" y1="163.5" x2="586.0" y2="163.5" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="104.0" y="167.5" font-size="10" font-weight="400" fill="#475569" text-anchor="end">1000</text>
+<line x1="112.0" y1="114.0" x2="586.0" y2="114.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="104.0" y="118.0" font-size="10" font-weight="400" fill="#475569" text-anchor="end">1200</text>
+<text x="68.0" y="262.5" font-size="10.5" font-weight="600" fill="#475569" text-anchor="middle" transform="rotate(-90 68.0 262.5)">Prefill Throughput (tok/s)</text>
+<line x1="130.3" y1="114.0" x2="130.3" y2="411.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="130.3" y="427.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">2.5K</text>
+<line x1="231.3" y1="114.0" x2="231.3" y2="411.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="231.3" y="427.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">10K</text>
+<line x1="350.5" y1="114.0" x2="350.5" y2="411.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="350.5" y="427.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">50K</text>
+<line x1="401.9" y1="114.0" x2="401.9" y2="411.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="401.9" y="427.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">100K</text>
+<line x1="453.2" y1="114.0" x2="453.2" y2="411.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="453.2" y="427.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">200K</text>
+<line x1="521.1" y1="114.0" x2="521.1" y2="411.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="521.1" y="427.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">500K</text>
+<line x1="575.3" y1="114.0" x2="575.3" y2="411.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="575.3" y="427.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">1.04M</text>
+<polyline points="130.3,169.5 179.9,187.9 231.3,220.7 282.6,267.5 334.0,318.2 385.3,359.0 436.7,384.6 488.1,398.4 539.4,405.2 575.3,407.6" fill="none" stroke="#B91C1C" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6,4"/>
+<rect x="376.7" y="370.4" width="192.0" height="16.0" rx="3" fill="#FFFFFF" stroke="none" stroke-width="1.2"/>
+<text x="472.7" y="382.4" font-size="10" font-weight="600" fill="#B91C1C" text-anchor="middle">Dense O(L^2) Collapse (OOM &gt; 64K)</text>
+<polyline points="130.3,182.3 233.0,167.0 314.4,161.6 352.3,160.7 377.2,160.1 395.8,160.0 402.4,160.8" fill="none" stroke="#1D4ED8" stroke-width="3.0" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="130.3" cy="182.3" r="4.0" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="233.0" cy="167.0" r="4.0" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="314.4" cy="161.6" r="4.0" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="352.3" cy="160.7" r="4.0" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="377.2" cy="160.1" r="4.0" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="395.8" cy="160.0" r="4.0" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="402.4" cy="160.8" r="4.0" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.5"/>
+<text x="389.8" y="146.0" font-size="10.5" font-weight="700" fill="#1D4ED8" text-anchor="end">RTX 4080 V6.3: 1,011 tok/s avg (1,027 peak!)</text>
+<polyline points="233.0,206.2 365.8,191.3 428.6,187.8 438.5,186.8 454.7,194.6" fill="none" stroke="#6D28D9" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="3,2"/>
+<circle cx="233.0" cy="206.2" r="3.6" fill="#6D28D9" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="365.8" cy="191.3" r="3.6" fill="#6D28D9" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="428.6" cy="187.8" r="3.6" fill="#6D28D9" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="438.5" cy="186.8" r="3.6" fill="#6D28D9" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="454.7" cy="194.6" r="3.6" fill="#6D28D9" stroke="#FFFFFF" stroke-width="1.5"/>
+<text x="454.7" y="212.6" font-size="10" font-weight="700" fill="#6D28D9" text-anchor="middle">RTX 4080 204K: 874.4 tok/s (6/6)</text>
+<polyline points="130.3,351.8 410.7,356.7 465.3,353.6 496.5,352.3 524.4,352.7 544.6,352.8 560.4,353.9 575.3,354.8" fill="none" stroke="#0F766E" stroke-width="3.0" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="130.3" cy="351.8" r="4.0" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="410.7" cy="356.7" r="4.0" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="465.3" cy="353.6" r="4.0" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="496.5" cy="352.3" r="4.0" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="524.4" cy="352.7" r="4.0" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="544.6" cy="352.8" r="4.0" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="560.4" cy="353.9" r="4.0" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="575.3" cy="354.8" r="4.0" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<rect x="292.0" y="322.7" width="290.0" height="16.0" rx="3" fill="#FFFFFF" stroke="none" stroke-width="1.2"/>
+<text x="578.0" y="334.7" font-size="10.2" font-weight="700" fill="#0F766E" text-anchor="end">Pure CPU (0 GPU): 227.0 tok/s FLAT to 1.04M (7/7 PASS)</text>
+<line x1="112.0" y1="463.0" x2="132.0" y2="463.0" stroke="#1D4ED8" stroke-width="3.0"/>
+<text x="138.0" y="467.0" font-size="10" font-weight="600" fill="#1D4ED8" text-anchor="start">RTX 4080 V6.3 (100K, 5/5)</text>
+<line x1="327.0" y1="463.0" x2="347.0" y2="463.0" stroke="#6D28D9" stroke-width="2.4" stroke-dasharray="3,2"/>
+<text x="353.0" y="467.0" font-size="10" font-weight="600" fill="#6D28D9" text-anchor="start">RTX 4080 204K (6/6, under 100% CPU load)</text>
+<line x1="112.0" y1="483.0" x2="132.0" y2="483.0" stroke="#0F766E" stroke-width="3.0"/>
+<text x="138.0" y="487.0" font-size="10" font-weight="600" fill="#0F766E" text-anchor="start">Pure CPU 1M (0 GPU, 7/7 PASS)</text>
+<line x1="327.0" y1="483.0" x2="347.0" y2="483.0" stroke="#B91C1C" stroke-width="2.0" stroke-dasharray="6,4"/>
+<text x="353.0" y="487.0" font-size="10" font-weight="600" fill="#B91C1C" text-anchor="start">Standard Dense O(L^2) Scaling Reference</text>
+<rect x="626.0" y="70.0" width="568.0" height="431.0" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="910.0" y="92.0" font-size="14" font-weight="700" fill="#0F172A" text-anchor="middle">(B) Context State RAM vs. Context Length (Log-Log)</text>
+<rect x="698.0" y="114.0" width="468.0" height="297.0" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<line x1="698.0" y1="411.0" x2="1166.0" y2="411.0" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="692.0" y="415.0" font-size="9.8" font-weight="400" fill="#475569" text-anchor="end">10 MB</text>
+<line x1="698.0" y1="362.7" x2="1166.0" y2="362.7" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="692.0" y="366.7" font-size="9.8" font-weight="400" fill="#475569" text-anchor="end">50 MB</text>
+<line x1="698.0" y1="314.5" x2="1166.0" y2="314.5" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="692.0" y="318.5" font-size="9.8" font-weight="400" fill="#475569" text-anchor="end">250 MB</text>
+<line x1="698.0" y1="272.2" x2="1166.0" y2="272.2" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="692.0" y="276.2" font-size="9.8" font-weight="400" fill="#475569" text-anchor="end">1 GB</text>
+<line x1="698.0" y1="203.1" x2="1166.0" y2="203.1" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="692.0" y="207.1" font-size="9.8" font-weight="400" fill="#475569" text-anchor="end">10 GB</text>
+<line x1="698.0" y1="134.1" x2="1166.0" y2="134.1" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="692.0" y="138.1" font-size="9.8" font-weight="400" fill="#475569" text-anchor="end">100 GB</text>
+<line x1="716.1" y1="114.0" x2="716.1" y2="411.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="716.1" y="427.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">2.5K</text>
+<line x1="815.7" y1="114.0" x2="815.7" y2="411.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="815.7" y="427.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">10K</text>
+<line x1="933.5" y1="114.0" x2="933.5" y2="411.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="933.5" y="427.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">50K</text>
+<line x1="984.2" y1="114.0" x2="984.2" y2="411.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="984.2" y="427.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">100K</text>
+<line x1="1034.9" y1="114.0" x2="1034.9" y2="411.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="1034.9" y="427.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">200K</text>
+<line x1="1102.0" y1="114.0" x2="1102.0" y2="411.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="1102.0" y="427.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">500K</text>
+<line x1="1155.4" y1="114.0" x2="1155.4" y2="411.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="3,3"/>
+<text x="1155.4" y="427.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="middle">1.04M</text>
+<polyline points="716.1,299.7 815.7,258.8 933.5,210.5 984.2,189.7 1034.9,169.0 1102.0,141.5 1155.4,119.6" fill="none" stroke="#B91C1C" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6,4"/>
+<polyline points="716.1,362.0 815.7,321.2 933.5,272.9 984.2,252.1 1034.9,231.3 1102.0,203.8 1155.4,181.9" fill="none" stroke="#B45309" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4,3"/>
+<rect x="936.0" y="125.6" width="212.0" height="16.0" rx="3" fill="#FFFFFF" stroke="none" stroke-width="1.2"/>
+<text x="1144.0" y="137.6" font-size="9.8" font-weight="700" fill="#B91C1C" text-anchor="end">Dense 40-Layer FP16 KV (~166 GB @ 1M)</text>
+<rect x="914.0" y="191.6" width="234.0" height="16.0" rx="3" fill="#FFFFFF" stroke="none" stroke-width="1.2"/>
+<text x="1144.0" y="203.6" font-size="9.8" font-weight="700" fill="#B45309" text-anchor="end">Dense 10-Layer Hybrid FP16 KV (~21 GB @ 1M)</text>
+<polyline points="716.1,344.4 992.9,338.6 1046.9,333.3 1077.6,328.8 1105.1,323.8 1125.1,319.4 1140.8,315.6 1155.4,311.8" fill="none" stroke="#0F766E" stroke-width="3.0" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="716.1" cy="344.4" r="4.0" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="992.9" cy="338.6" r="4.0" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="1046.9" cy="333.3" r="4.0" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="1077.6" cy="328.8" r="4.0" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="1105.1" cy="323.8" r="4.0" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="1125.1" cy="319.4" r="4.0" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="1140.8" cy="315.6" r="4.0" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="1155.4" cy="311.8" r="4.0" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.5"/>
+<text x="1149.7" y="297.8" font-size="10.2" font-weight="700" fill="#0F766E" text-anchor="end">SpinorMind 1M StateRAM: 273.2 MB!</text>
+<polyline points="716.1,386.7 935.2,376.3 984.7,368.5 1036.3,359.7" fill="none" stroke="#1D4ED8" stroke-width="3.0" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="716.1" cy="386.7" r="4.0" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="935.2" cy="376.3" r="4.0" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="984.7" cy="368.5" r="4.0" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.5"/>
+<circle cx="1036.3" cy="359.7" r="4.0" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.5"/>
+<text x="1036.3" y="400.7" font-size="10" font-weight="700" fill="#1D4ED8" text-anchor="middle">GPU Host StateRAM: 55.4 MB @ 204K</text>
+<line x1="1155.4" y1="125.6" x2="1155.4" y2="305.8" stroke="#15803D" stroke-width="2.2" marker-end="url(#arr_teal)"/>
+<rect x="710.0" y="126.0" width="232.0" height="42.0" rx="6" fill="#DCFCE7" stroke="#15803D" stroke-width="1.1"/>
+<text x="720.0" y="144.0" font-size="10.8" font-weight="700" fill="#15803D" text-anchor="start">&gt;300x-600x State RAM Compression</text>
+<text x="720.0" y="160.0" font-size="10" font-weight="600" fill="#0F172A" text-anchor="start">11.16 GB KV stored 0-RAM on Direct-NVMe</text>
+<line x1="698.0" y1="463.0" x2="718.0" y2="463.0" stroke="#0F766E" stroke-width="3.0"/>
+<text x="724.0" y="467.0" font-size="10" font-weight="600" fill="#0F766E" text-anchor="start">SpinorMind CPU StateRAM (DeltaNet + IVF)</text>
+<line x1="698.0" y1="483.0" x2="718.0" y2="483.0" stroke="#1D4ED8" stroke-width="3.0"/>
+<text x="724.0" y="487.0" font-size="10" font-weight="600" fill="#1D4ED8" text-anchor="start">SpinorMind GPU Host StateRAM (+151.6 MB O(1) VRAM)</text>
+
+</svg>
+</div>
+</section>
+<section id="panel-level5" class="panel">
+  <div class="panel-head"><h2>Level 5: Memory Thermodynamics &amp; Ablations</h2><p>32.02 GB Qwen4-35B physical residency across 5.6 GB / 7.6 GB Laptop RAM and 0.25 GB Zero-RAM GPU modes, plus complete before/after ablation proofs.</p></div>
+  <div class="svg-frame"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1220 560" width="1220" height="560" style="background:#FFFFFF;font-family:Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+<defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#475569"/>
+  </marker>
+  <marker id="arr_blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#1D4ED8"/>
+  </marker>
+  <marker id="arr_teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0F766E"/>
+  </marker>
+  <marker id="arr_red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#B91C1C"/>
+  </marker>
+</defs>
+<rect width="1220" height="560" fill="#FFFFFF"/>
+<text x="610.0" y="32.0" font-size="18" font-weight="700" fill="#0F172A" text-anchor="middle">Figure 5. Level 5 Physical Memory Thermodynamics &amp; End-to-End Empirical Ablation Scorecard</text>
+<text x="610.0" y="53.0" font-size="12" font-weight="400" fill="#475569" text-anchor="middle">Running a 32.02 GB 35B MoE Model Across Four Consumer Hardware Regimes + Verified Scientific Ablations</text>
+<rect x="36.0" y="76.0" width="580.0" height="456.0" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="326.0" y="102.0" font-size="14" font-weight="700" fill="#0F172A" text-anchor="middle">(A) Physical Placement of 32.02 GB Qwen4-35B-A3B</text>
+<text x="326.0" y="120.0" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">Zero-RAM Direct-NVMe PLE Crystal (11.52 GB) + Lagrange-Optimal Zipf MoE Cache</text>
+<text x="56.0" y="148.0" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">Ultra-Low Laptop (0 GPU)</text>
+<text x="596.0" y="148.0" font-size="10.5" font-weight="600" fill="#1D4ED8" text-anchor="end">5.6 GB RAM | 12.3 tok/s @ 500K (1M ctx)</text>
+<rect x="56.0" y="158.0" width="36.3" height="34.0" rx="5" fill="#4338CA" stroke="#FFFFFF" stroke-width="1.2"/>
+<rect x="94.3" y="158.0" width="48.6" height="34.0" rx="5" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="118.6" y="179.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">3G</text>
+<rect x="144.9" y="158.0" width="254.7" height="34.0" rx="5" fill="#B45309" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="272.3" y="179.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">Cold MoE NVMe</text>
+<rect x="401.6" y="158.0" width="192.4" height="34.0" rx="5" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="497.8" y="179.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">PLE NVMe 11.5G</text>
+<text x="56.0" y="234.0" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">Standard Laptop (0 GPU)</text>
+<text x="596.0" y="234.0" font-size="10.5" font-weight="600" fill="#1D4ED8" text-anchor="end">7.6 GB RAM | 18.7 tok/s @ 250K-750K (1M ctx)</text>
+<rect x="56.0" y="244.0" width="36.3" height="34.0" rx="5" fill="#4338CA" stroke="#FFFFFF" stroke-width="1.2"/>
+<rect x="94.3" y="244.0" width="82.4" height="34.0" rx="5" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="135.5" y="265.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">MoE LRU 5G</text>
+<rect x="178.7" y="244.0" width="220.9" height="34.0" rx="5" fill="#B45309" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="289.1" y="265.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">Cold MoE NVMe</text>
+<rect x="401.6" y="244.0" width="192.4" height="34.0" rx="5" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="497.8" y="265.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">PLE NVMe 11.5G</text>
+<text x="56.0" y="320.0" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">RTX 4080 Zero-RAM NVMe</text>
+<text x="596.0" y="320.0" font-size="10.5" font-weight="600" fill="#1D4ED8" text-anchor="end">0.25 GB RAM + 13 GB VRAM | 62.4 tok/s (2.5K) / 21.9 (138K)</text>
+<rect x="56.0" y="330.0" width="36.3" height="34.0" rx="5" fill="#4338CA" stroke="#FFFFFF" stroke-width="1.2"/>
+<rect x="94.3" y="330.0" width="166.8" height="34.0" rx="5" fill="#6D28D9" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="177.7" y="351.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">VRAM Zipf 10G</text>
+<rect x="263.1" y="330.0" width="136.5" height="34.0" rx="5" fill="#B45309" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="331.3" y="351.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">NVMe MoE</text>
+<rect x="401.6" y="330.0" width="192.4" height="34.0" rx="5" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="497.8" y="351.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">PLE NVMe 11.5G</text>
+<text x="56.0" y="406.0" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">RTX 4080 Pinned DMA</text>
+<text x="596.0" y="406.0" font-size="10.5" font-weight="600" fill="#1D4ED8" text-anchor="end">18.2 GB Pinned RAM + 13 GB VRAM | 105.7 tok/s / 1,011 prefill</text>
+<rect x="56.0" y="416.0" width="36.3" height="34.0" rx="5" fill="#4338CA" stroke="#FFFFFF" stroke-width="1.2"/>
+<rect x="94.3" y="416.0" width="166.8" height="34.0" rx="5" fill="#6D28D9" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="177.7" y="437.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">VRAM 10G (93% hit)</text>
+<rect x="263.1" y="416.0" width="136.5" height="34.0" rx="5" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="331.3" y="437.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">Pinned DMA</text>
+<rect x="401.6" y="416.0" width="192.4" height="34.0" rx="5" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="497.8" y="437.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">PLE NVMe 11.5G</text>
+<rect x="56.0" y="496.0" width="12.0" height="12.0" rx="2" fill="#4338CA" stroke="none" stroke-width="1.2"/>
+<text x="72.0" y="506.0" font-size="9.8" font-weight="600" fill="#0F172A" text-anchor="start">Hot Core (2.27G)</text>
+<rect x="182.0" y="496.0" width="12.0" height="12.0" rx="2" fill="#6D28D9" stroke="none" stroke-width="1.2"/>
+<text x="198.0" y="506.0" font-size="9.8" font-weight="600" fill="#0F172A" text-anchor="start">VRAM Zipf MoE</text>
+<rect x="305.0" y="496.0" width="12.0" height="12.0" rx="2" fill="#1D4ED8" stroke="none" stroke-width="1.2"/>
+<text x="321.0" y="506.0" font-size="9.8" font-weight="600" fill="#0F172A" text-anchor="start">RAM MoE</text>
+<rect x="392.0" y="496.0" width="12.0" height="12.0" rx="2" fill="#B45309" stroke="none" stroke-width="1.2"/>
+<text x="408.0" y="506.0" font-size="9.8" font-weight="600" fill="#0F172A" text-anchor="start">NVMe Cold MoE</text>
+<rect x="500.0" y="496.0" width="12.0" height="12.0" rx="2" fill="#0F766E" stroke="none" stroke-width="1.2"/>
+<text x="516.0" y="506.0" font-size="9.8" font-weight="600" fill="#0F172A" text-anchor="start">0-RAM PLE NVMe</text>
+<rect x="636.0" y="76.0" width="548.0" height="456.0" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="910.0" y="102.0" font-size="14" font-weight="700" fill="#0F172A" text-anchor="middle">(B) Honest Scientific Ablations &amp; Live Pass Rates</text>
+<text x="910.0" y="120.0" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">Direct Before/After Proofs Driving Each Physical Design Decision</text>
+<text x="654.0" y="154.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="start">Semantic Crystal (exp21)</text>
+<rect x="654.0" y="162.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="654.0" y="162.0" width="4.0" height="12.0" rx="3" fill="#94A3B8" stroke="none" stroke-width="1.2"/>
+<text x="654.0" y="188.0" font-size="9.8" font-weight="600" fill="#475569" text-anchor="start">N-gram Hash: 1.86%</text>
+<line x1="878.0" y1="168.0" x2="908.0" y2="168.0" stroke="#0F766E" stroke-width="2.0" marker-end="url(#arr)"/>
+<rect x="918.0" y="162.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="918.0" y="162.0" width="211.4" height="12.0" rx="3" fill="#0F766E" stroke="none" stroke-width="1.2"/>
+<text x="918.0" y="188.0" font-size="10" font-weight="700" fill="#0F766E" text-anchor="start">Spinor PK: 98.34%</text>
+<text x="654.0" y="216.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="start">64K Needle Wall (exp22/23)</text>
+<rect x="654.0" y="224.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="654.0" y="224.0" width="4.3" height="12.0" rx="3" fill="#94A3B8" stroke="none" stroke-width="1.2"/>
+<text x="654.0" y="250.0" font-size="9.8" font-weight="600" fill="#475569" text-anchor="start">Pure O(1): 2.0%</text>
+<line x1="878.0" y1="230.0" x2="908.0" y2="230.0" stroke="#1D4ED8" stroke-width="2.0" marker-end="url(#arr)"/>
+<rect x="918.0" y="224.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="918.0" y="224.0" width="215.0" height="12.0" rx="3" fill="#1D4ED8" stroke="none" stroke-width="1.2"/>
+<text x="918.0" y="250.0" font-size="10" font-weight="700" fill="#1D4ED8" text-anchor="start">Spinor-LSH (512KB): 100%</text>
+<text x="654.0" y="278.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="start">Qwen3 16.5K Code (exp31)</text>
+<rect x="654.0" y="286.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="654.0" y="286.0" width="143.4" height="12.0" rx="3" fill="#94A3B8" stroke="none" stroke-width="1.2"/>
+<text x="654.0" y="312.0" font-size="9.8" font-weight="600" fill="#475569" text-anchor="start">Full O(L^2): 66.7% (4/6)</text>
+<line x1="878.0" y1="292.0" x2="908.0" y2="292.0" stroke="#4338CA" stroke-width="2.0" marker-end="url(#arr)"/>
+<rect x="918.0" y="286.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="918.0" y="286.0" width="215.0" height="12.0" rx="3" fill="#4338CA" stroke="none" stroke-width="1.2"/>
+<text x="918.0" y="312.0" font-size="10" font-weight="700" fill="#4338CA" text-anchor="start">Barnes-Hut Top-8: 100% (6/6)</text>
+<text x="654.0" y="340.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="start">VRAM Zipf Cache (RTX 4080)</text>
+<rect x="654.0" y="348.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="654.0" y="348.0" width="154.8" height="12.0" rx="3" fill="#94A3B8" stroke="none" stroke-width="1.2"/>
+<text x="654.0" y="374.0" font-size="9.8" font-weight="600" fill="#475569" text-anchor="start">Unbalanced: 72.0% hit</text>
+<line x1="878.0" y1="354.0" x2="908.0" y2="354.0" stroke="#6D28D9" stroke-width="2.0" marker-end="url(#arr)"/>
+<rect x="918.0" y="348.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="918.0" y="348.0" width="202.1" height="12.0" rx="3" fill="#6D28D9" stroke="none" stroke-width="1.2"/>
+<text x="918.0" y="374.0" font-size="10" font-weight="700" fill="#6D28D9" text-anchor="start">Lagrange-Opt: 94.0% hit</text>
+<text x="654.0" y="402.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="start">100K Zero-Hint A/B (V6.3)</text>
+<rect x="654.0" y="410.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="654.0" y="410.0" width="172.0" height="12.0" rx="3" fill="#94A3B8" stroke="none" stroke-width="1.2"/>
+<text x="654.0" y="436.0" font-size="9.8" font-weight="600" fill="#475569" text-anchor="start">V5-Rigid: 80% (4/5)</text>
+<line x1="878.0" y1="416.0" x2="908.0" y2="416.0" stroke="#15803D" stroke-width="2.0" marker-end="url(#arr)"/>
+<rect x="918.0" y="410.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="918.0" y="410.0" width="215.0" height="12.0" rx="3" fill="#15803D" stroke="none" stroke-width="1.2"/>
+<text x="918.0" y="436.0" font-size="10" font-weight="700" fill="#15803D" text-anchor="start">V6.3 Adaptive: 100% (5/5, 82 tok/s)</text>
+<text x="654.0" y="464.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="start">204K GPU + 1M CPU Proofs</text>
+<rect x="654.0" y="472.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="654.0" y="472.0" width="215.0" height="12.0" rx="3" fill="#1D4ED8" stroke="none" stroke-width="1.2"/>
+<text x="654.0" y="498.0" font-size="9.8" font-weight="600" fill="#475569" text-anchor="start">200K RTX 4080: 6/6</text>
+<line x1="878.0" y1="478.0" x2="908.0" y2="478.0" stroke="#15803D" stroke-width="2.0" marker-end="url(#arr)"/>
+<rect x="918.0" y="472.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="918.0" y="472.0" width="215.0" height="12.0" rx="3" fill="#15803D" stroke="none" stroke-width="1.2"/>
+<text x="918.0" y="498.0" font-size="10" font-weight="700" fill="#15803D" text-anchor="start">1,038,504 tok CPU: 7/7 (100%)</text>
+
+</svg>
+</div>
+</section>
+<section id="panel-hardware" class="panel">
+  <div class="panel-head"><h2>Hardware-Physics Isomorphism Roadmap</h2><p>1-to-1 physical mapping from digital AVX-512/CUDA silicon to photonic MZI meshes, spintronic MTJs, analog relaxation oscillators, and 3D associative crystals.</p></div>
+  <div class="svg-frame"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1220 526" width="1220" height="526" style="background:#FFFFFF;font-family:Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+<defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#475569"/>
+  </marker>
+  <marker id="arr_blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#1D4ED8"/>
+  </marker>
+  <marker id="arr_teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0F766E"/>
+  </marker>
+  <marker id="arr_red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#B91C1C"/>
+  </marker>
+</defs>
+<rect width="1220" height="526" fill="#FFFFFF"/>
+<text x="610.0" y="34.0" font-size="18" font-weight="700" fill="#0F172A" text-anchor="middle">Figure 6. Hardware-Physics Isomorphism: From Digital Emulation to Native Physical Computing</text>
+<text x="610.0" y="55.0" font-size="12" font-weight="400" fill="#475569" text-anchor="middle">Every Mathematical Operator in SpinorMind Maps 1-to-1 onto Low-Energy Physical Laws Rather Than Inverted Matrix Approximations</text>
+<rect x="40.0" y="78.0" width="265.0" height="38.0" rx="8" fill="#E0E7FF" stroke="#4338CA" stroke-width="1.5"/>
+<text x="172.5" y="102.0" font-size="12.5" font-weight="700" fill="#4338CA" text-anchor="middle">SpinorMind Operator</text>
+<rect x="322.0" y="78.0" width="275.0" height="38.0" rx="8" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="459.5" y="102.0" font-size="12.5" font-weight="700" fill="#1D4ED8" text-anchor="middle">Physical Conservation Law</text>
+<rect x="614.0" y="78.0" width="275.0" height="38.0" rx="8" fill="#CCFBF1" stroke="#0F766E" stroke-width="1.5"/>
+<text x="751.5" y="102.0" font-size="12.5" font-weight="700" fill="#0F766E" text-anchor="middle">Today: Digital Silicon</text>
+<rect x="906.0" y="78.0" width="274.0" height="38.0" rx="8" fill="#EDE9FE" stroke="#6D28D9" stroke-width="1.5"/>
+<text x="1043.0" y="102.0" font-size="12.5" font-weight="700" fill="#6D28D9" text-anchor="middle">Native Physical Substrate</text>
+<rect x="40.0" y="132.0" width="265.0" height="76.0" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="172.5" y="164.0" font-size="11.8" font-weight="700" fill="#0F172A" text-anchor="middle">Unitary SU(2) Spinor</text>
+<text x="172.5" y="185.0" font-size="11.8" font-weight="500" fill="#475569" text-anchor="middle">&amp; Selective Erasure</text>
+<line x1="307.0" y1="170.0" x2="320.0" y2="170.0" stroke="#4338CA" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="322.0" y="132.0" width="275.0" height="76.0" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="459.5" y="164.0" font-size="11.8" font-weight="500" fill="#0F172A" text-anchor="middle">Landau-Lifshitz-Gilbert</text>
+<text x="459.5" y="185.0" font-size="11.8" font-weight="500" fill="#475569" text-anchor="middle">Norm Conservation + Damping</text>
+<line x1="599.0" y1="170.0" x2="612.0" y2="170.0" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="614.0" y="132.0" width="275.0" height="76.0" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="751.5" y="164.0" font-size="11.8" font-weight="500" fill="#0F172A" text-anchor="middle">AVX-512-VNNI / CUDA sm_89</text>
+<text x="751.5" y="185.0" font-size="11.8" font-weight="500" fill="#475569" text-anchor="middle">O(1) DeltaNet Ping-Pong</text>
+<line x1="891.0" y1="170.0" x2="904.0" y2="170.0" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="906.0" y="132.0" width="274.0" height="76.0" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="1043.0" y="164.0" font-size="11.8" font-weight="500" fill="#0F172A" text-anchor="middle">Photonic MZI Unitary Mesh</text>
+<text x="1043.0" y="185.0" font-size="11.8" font-weight="500" fill="#475569" text-anchor="middle">or Spintronic MTJ Array</text>
+<rect x="40.0" y="222.0" width="265.0" height="76.0" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="172.5" y="254.0" font-size="11.8" font-weight="700" fill="#0F172A" text-anchor="middle">Variational Lyapunov</text>
+<text x="172.5" y="275.0" font-size="11.8" font-weight="500" fill="#475569" text-anchor="middle">Latent Thinking Loop</text>
+<line x1="307.0" y1="260.0" x2="320.0" y2="260.0" stroke="#4338CA" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="322.0" y="222.0" width="275.0" height="76.0" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="459.5" y="254.0" font-size="11.8" font-weight="500" fill="#0F172A" text-anchor="middle">Helmholtz Free Energy</text>
+<text x="459.5" y="275.0" font-size="11.8" font-weight="500" fill="#475569" text-anchor="middle">dF/dt &lt;= 0 Equilibrium Flow</text>
+<line x1="599.0" y1="260.0" x2="612.0" y2="260.0" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="614.0" y="222.0" width="275.0" height="76.0" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="751.5" y="254.0" font-size="11.8" font-weight="500" fill="#0F172A" text-anchor="middle">CFL-Stabilized C++20 Loop</text>
+<text x="751.5" y="275.0" font-size="11.8" font-weight="500" fill="#475569" text-anchor="middle">100% Monotonic (864/864)</text>
+<line x1="891.0" y1="260.0" x2="904.0" y2="260.0" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="906.0" y="222.0" width="274.0" height="76.0" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="1043.0" y="254.0" font-size="11.8" font-weight="500" fill="#0F172A" text-anchor="middle">Analog Resistive / Optical</text>
+<text x="1043.0" y="275.0" font-size="11.8" font-weight="500" fill="#475569" text-anchor="middle">Relaxation Oscillator</text>
+<rect x="40.0" y="312.0" width="265.0" height="76.0" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="172.5" y="344.0" font-size="11.8" font-weight="700" fill="#0F172A" text-anchor="middle">NoPE Semantic-IVF &amp;</text>
+<text x="172.5" y="365.0" font-size="11.8" font-weight="500" fill="#475569" text-anchor="middle">Coherence Wavefront</text>
+<line x1="307.0" y1="350.0" x2="320.0" y2="350.0" stroke="#4338CA" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="322.0" y="312.0" width="275.0" height="76.0" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="459.5" y="344.0" font-size="11.8" font-weight="500" fill="#0F172A" text-anchor="middle">Astrophysical Barnes-Hut</text>
+<text x="459.5" y="365.0" font-size="11.8" font-weight="500" fill="#475569" text-anchor="middle">Multipole Tree + Resonance</text>
+<line x1="599.0" y1="350.0" x2="612.0" y2="350.0" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="614.0" y="312.0" width="275.0" height="76.0" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="751.5" y="344.0" font-size="11.8" font-weight="500" fill="#0F172A" text-anchor="middle">3-Level VNNI / GPU Flash</text>
+<text x="751.5" y="365.0" font-size="11.8" font-weight="500" fill="#475569" text-anchor="middle">1,011 tok/s @ 100K ctx</text>
+<line x1="891.0" y1="350.0" x2="904.0" y2="350.0" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="906.0" y="312.0" width="274.0" height="76.0" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="1043.0" y="344.0" font-size="11.8" font-weight="500" fill="#0F172A" text-anchor="middle">Optical Correlator / Analog</text>
+<text x="1043.0" y="365.0" font-size="11.8" font-weight="500" fill="#475569" text-anchor="middle">Content-Addressable Memory</text>
+<rect x="40.0" y="402.0" width="265.0" height="76.0" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="172.5" y="434.0" font-size="11.8" font-weight="700" fill="#0F172A" text-anchor="middle">Random-Phase Far-Field</text>
+<text x="172.5" y="455.0" font-size="11.8" font-weight="500" fill="#475569" text-anchor="middle">&amp; Zero-RAM Crystal</text>
+<line x1="307.0" y1="440.0" x2="320.0" y2="440.0" stroke="#4338CA" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="322.0" y="402.0" width="275.0" height="76.0" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="459.5" y="434.0" font-size="11.8" font-weight="500" fill="#0F172A" text-anchor="middle">Incoherent Wave Superposition</text>
+<text x="459.5" y="455.0" font-size="11.8" font-weight="500" fill="#475569" text-anchor="middle">+ Memory Entropy Hierarchy</text>
+<line x1="599.0" y1="440.0" x2="612.0" y2="440.0" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="614.0" y="402.0" width="275.0" height="76.0" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="751.5" y="434.0" font-size="11.8" font-weight="500" fill="#0F172A" text-anchor="middle">Direct-NVMe 4KB KV Pages +</text>
+<text x="751.5" y="455.0" font-size="11.8" font-weight="500" fill="#475569" text-anchor="middle">11.52 GB Zero-RAM PLE</text>
+<line x1="891.0" y1="440.0" x2="904.0" y2="440.0" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="906.0" y="402.0" width="274.0" height="76.0" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="1043.0" y="434.0" font-size="11.8" font-weight="500" fill="#0F172A" text-anchor="middle">3D Phase-Change / Ferroelectric</text>
+<text x="1043.0" y="455.0" font-size="11.8" font-weight="500" fill="#475569" text-anchor="middle">Associative Storage Crystal</text>
+<text x="610.0" y="506.0" font-size="11.5" font-weight="600" fill="#475569" text-anchor="middle">Key Insight: Digital AVX-512/CUDA proves the theory today at 1M tokens on consumer hardware — while defining a blueprint for post-CMOS physical AI.</text>
+
+</svg>
+</div>
+</section>
+
+</main>
+<footer>SpinorMind Research (2026) — All figures generated programmatically from verified_metrics.json with zero external dependencies.</footer>
+<script>
+function showTab(id, btn) {
+  document.body.classList.remove('show-all');
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('nav.tabs button.tab').forEach(b => b.classList.remove('active'));
+  document.getElementById('panel-' + id).classList.add('active');
+  btn.classList.add('active');
+}
+function toggleAll(btn) {
+  const on = document.body.classList.toggle('show-all');
+  btn.textContent = on ? 'Single-Level View' : 'Show All 6 Figures';
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,164 @@
+{
+  "project": "SpinorMind",
+  "date": "2026-12-25",
+  "provenance": "All values below are exact empirical measurements logged from live experiments in CorobochkaAlgo.",
+  "level1_micro_physics": {
+    "exp8_su2_exact_state_tracking": {
+      "params": 1496,
+      "size_kb_q15": 2.92,
+      "d4_with_gauge_acc": {"L16": 100.0, "L64": 100.0, "L128": 100.0, "L256": 100.0, "L512": 100.0, "L1024": 100.0},
+      "d4_no_gauge_last_acc": {"L16": 100.0, "L256": 100.0, "L512": 99.61, "L1024": 98.83},
+      "s4_with_gauge_all_acc": {"L16": 46.73, "L64": 29.50, "L256": 26.13, "L1024": 25.38},
+      "s4_no_gauge_all_acc": {"L16": 18.82, "L64": 7.67, "L256": 5.00, "L1024": 4.44}
+    },
+    "exp16_exp17_length_extrapolation_9.4M": {
+      "llama_baseline_params": 9465088,
+      "spinormind_v4_hot_params": 9440804,
+      "spinormind_v4_o1_state_kb": 322.1,
+      "pretrain_ppl": {
+        "L256":  {"llama": 20.34, "spinor": 26.07},
+        "L512":  {"llama": 17.66, "spinor": 23.29},
+        "L1024": {"llama": 41.74, "spinor": 27.01},
+        "L2048": {"llama": 77.33, "spinor": 23.98}
+      },
+      "sft_asst_ppl": {
+        "L256":  {"llama": 13.38, "spinor": 19.89},
+        "L512":  {"llama": 12.30, "spinor": 19.83},
+        "L1024": {"llama": 30.69, "spinor": 18.85},
+        "L2048": {"llama": 95.76, "spinor": 19.10}
+      }
+    },
+    "exp18_thermal_analog_noise": {
+      "sigma_0.00": {"spinor_ppl": 23.29, "spinor_deg_pct": 0.00,   "llama_ppl": 17.66, "llama_deg_pct": 0.00},
+      "sigma_0.05": {"spinor_ppl": 23.47, "spinor_deg_pct": 0.77,   "llama_ppl": 17.90, "llama_deg_pct": 1.36},
+      "sigma_0.10": {"spinor_ppl": 24.06, "spinor_deg_pct": 3.31,   "llama_ppl": 18.61, "llama_deg_pct": 5.38},
+      "sigma_0.20": {"spinor_ppl": 26.96, "spinor_deg_pct": 15.76,  "llama_ppl": 22.28, "llama_deg_pct": 26.16},
+      "sigma_0.35": {"spinor_ppl": 41.16, "spinor_deg_pct": 76.73,  "llama_ppl": 44.79, "llama_deg_pct": 153.62},
+      "sigma_0.50": {"spinor_ppl": 94.89, "spinor_deg_pct": 307.43, "llama_ppl": 167.95, "llama_deg_pct": 851.02},
+      "L2048_sigma_0.20": {"spinor_ppl": 27.78, "llama_ppl": 91.65}
+    }
+  },
+  "level2_variational_lyapunov": {
+    "exp20_grad_exactness_err": 2.98e-7,
+    "exp22_cfl_lyapunov": {
+      "hops_4": {"K8": 100.0, "K16": 99.61, "K32": 97.66, "K64": 97.07},
+      "hops_8": {"K8": 97.07, "K16": 93.55, "K32": 88.48, "K64": 85.94},
+      "v5_unified_3.74M": {"rag_5srv": 100.0, "rag_10srv_ood": 95.0, "math_4var": 100.0}
+    },
+    "exp23_v5_baremetal_cpp": {
+      "pearson_r": 0.999982,
+      "mae": 0.00289,
+      "o1_state_kb": 211.9,
+      "direct_nvme_tok_s": 1151.4,
+      "mmap_tok_s": 2691.8,
+      "lyapunov_monotonic_descent_pct": 100.0,
+      "lyapunov_steps": "864/864",
+      "energy_start": -104.631,
+      "energy_end": -111.492,
+      "delta_start": 0.02632,
+      "delta_end": 0.004096
+    }
+  },
+  "level3_capacity_wall_and_transplant": {
+    "exp21_semantic_crystal": {
+      "ngram_seen_acc": 100.0,
+      "ngram_unseen_paraphrase_acc": 1.86,
+      "spinor_pk_seen_acc": 99.90,
+      "spinor_pk_unseen_paraphrase_acc": 98.34
+    },
+    "exp22_exp23_episodic_64k": {
+      "stream_tokens": 65536,
+      "pure_o1_recall_pct": 2.0,
+      "episodic_spinor_lsh_recall_pct": 100.0,
+      "episodic_cache_kb": 512.0,
+      "llama_64k_fp16_kv_mb": 384.0,
+      "compression_ratio": 768.0,
+      "cpp_lookup_us": 135.21,
+      "cpp_ingest_64k_ms": 4.07
+    },
+    "exp25_exp27_qwen3_transplant": {
+      "teacher_ppl_L512": 7.39,
+      "step0_algebraic_ppl_L512": 15.68,
+      "stage2_kl_ppl_L512": 8.22,
+      "fp32_kl_best_ppl_L512": 6.87
+    },
+    "exp31_qwen3_16k_barnes_hut_vs_full": {
+      "full_o_l2_score": "4/6",
+      "bh_top8_128tok_score": "6/6",
+      "bh_top16_256tok_score": "6/6",
+      "full_fails": ["Code_Needle_12.8K_20%", "Code_Needle_16.5K_mid"],
+      "bh_passes_all": true
+    }
+  },
+  "level4_level5_qwen4_35b_live_proofs": {
+    "model": "Qwen4-35B-A3B (32.02 GB GGUF: 2.27 GB Core + 18.21 GB 256-MoE + 11.52 GB PLE Crystal)",
+    "cpu_1m_live_proof": {
+      "tokens": 1038504,
+      "yarn_factor": 4.0,
+      "prefill_avg_tok_s": 227.0,
+      "prefill_wall_s": 4574.2,
+      "state_ram_mb": 273.2,
+      "nvme_kv_mb": 11155.7,
+      "checkpoint_save_s": 0.11,
+      "trajectory": [
+        {"tok": 2560,    "chunk_tok_s": 239.3, "avg_tok_s": 239.3, "state_mb": 92.2},
+        {"tok": 112640,  "chunk_tok_s": 217.3, "avg_tok_s": 219.3, "state_mb": 111.9},
+        {"tok": 235520,  "chunk_tok_s": 233.4, "avg_tok_s": 232.1, "state_mb": 133.3},
+        {"tok": 358400,  "chunk_tok_s": 253.7, "avg_tok_s": 237.1, "state_mb": 154.8},
+        {"tok": 522240,  "chunk_tok_s": 247.4, "avg_tok_s": 235.5, "state_mb": 183.4},
+        {"tok": 686080,  "chunk_tok_s": 198.3, "avg_tok_s": 235.0, "state_mb": 211.9},
+        {"tok": 849920,  "chunk_tok_s": 222.8, "avg_tok_s": 230.8, "state_mb": 240.4},
+        {"tok": 1038504, "chunk_tok_s": 212.4, "avg_tok_s": 227.0, "state_mb": 273.2}
+      ],
+      "score": "7/7",
+      "laptop_7_6gb_decode_tok_s": [18.0, 18.7, 17.8, 18.5, 9.4, 11.2],
+      "ultra_low_5_6gb_500k_decode_tok_s": 12.3,
+      "mtp_accept_pct_range": [91.4, 97.3]
+    },
+    "gpu_200k_live_proof": {
+      "gpu": "NVIDIA RTX 4080 (16 GB VRAM, sm_89)",
+      "tokens": 203952,
+      "prefill_avg_tok_s": 874.4,
+      "prefill_peak_tok_s": 905.8,
+      "prefill_wall_s": 233.26,
+      "state_ram_mb": 55.4,
+      "vram_states_mb": 151.6,
+      "nvme_kv_gb": 2.19,
+      "checkpoint_save_s": 0.10,
+      "score": "6/6",
+      "zero_ram_nvme_mode_host_ram_gb": 0.25,
+      "zero_ram_nvme_138k_decode_tok_s": 21.9,
+      "cross_183k_mtp_pct": 98.0
+    },
+    "gpu_100k_v6_2_adversarial_ab": {
+      "tokens": 100650,
+      "prefill_avg_tok_s": 1011.0,
+      "prefill_peak_tok_s": 1027.1,
+      "prefill_wall_s": 99.55,
+      "state_ram_mb": 41.2,
+      "nvme_kv_mb": 1081.2,
+      "checkpoint_save_s": 0.05,
+      "trajectory": [
+        {"tok": 2560,   "chunk_tok_s": 924.2,  "avg_tok_s": 924.2,  "state_mb": 22.5},
+        {"tok": 10240,  "chunk_tok_s": 1001.7, "avg_tok_s": 986.0,  "state_mb": 24.0},
+        {"tok": 30720,  "chunk_tok_s": 1020.0, "avg_tok_s": 1007.5, "state_mb": 27.9},
+        {"tok": 51200,  "chunk_tok_s": 1024.5, "avg_tok_s": 1011.5, "state_mb": 31.8},
+        {"tok": 71680,  "chunk_tok_s": 1024.9, "avg_tok_s": 1013.9, "state_mb": 35.7},
+        {"tok": 92160,  "chunk_tok_s": 1027.1, "avg_tok_s": 1014.2, "state_mb": 39.6},
+        {"tok": 100650, "chunk_tok_s": 678.6,  "avg_tok_s": 1011.0, "state_mb": 41.2}
+      ],
+      "v6_2_score": "5/5",
+      "v6_3_score": "5/5 (vs V5-Rigid 4/5)",
+      "v6_3_decode_tok_s": {"T1_long_func": 73.6, "T2_long_spec": 78.4, "T3_short_needle": 81.9, "T4_cross_68k": 78.6, "T5_global": 72.7},
+      "v6_3_zipf_hit_pct": [92.4, 92.6, 92.1, 92.8, 93.5],
+      "v6_3_mtp_pct": [82.9, 91.3, 96.9, 89.8, 93.9]
+    },
+    "gpu_short_ctx_peak_decode": {
+      "pinned_dma_think_math_tok_s": 100.6,
+      "pinned_dma_2_5k_code_decode_tok_s": 105.7,
+      "pinned_dma_10k_prefill_tok_s": 1147.9,
+      "zero_ram_nvme_think_math_tok_s": 55.9,
+      "zero_ram_nvme_2_5k_code_decode_tok_s": 62.4
+    }
+  }
+}

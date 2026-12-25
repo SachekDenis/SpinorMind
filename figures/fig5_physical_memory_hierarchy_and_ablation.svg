@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1220 560" width="1220" height="560" style="background:#FFFFFF;font-family:Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+<defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#475569"/>
+  </marker>
+  <marker id="arr_blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#1D4ED8"/>
+  </marker>
+  <marker id="arr_teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0F766E"/>
+  </marker>
+  <marker id="arr_red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#B91C1C"/>
+  </marker>
+</defs>
+<rect width="1220" height="560" fill="#FFFFFF"/>
+<text x="610.0" y="32.0" font-size="18" font-weight="700" fill="#0F172A" text-anchor="middle">Figure 5. Level 5 Physical Memory Thermodynamics &amp; End-to-End Empirical Ablation Scorecard</text>
+<text x="610.0" y="53.0" font-size="12" font-weight="400" fill="#475569" text-anchor="middle">Running a 32.02 GB 35B MoE Model Across Four Consumer Hardware Regimes + Verified Scientific Ablations</text>
+<rect x="36.0" y="76.0" width="580.0" height="456.0" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="326.0" y="102.0" font-size="14" font-weight="700" fill="#0F172A" text-anchor="middle">(A) Physical Placement of 32.02 GB Qwen4-35B-A3B</text>
+<text x="326.0" y="120.0" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">Zero-RAM Direct-NVMe PLE Crystal (11.52 GB) + Lagrange-Optimal Zipf MoE Cache</text>
+<text x="56.0" y="148.0" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">Ultra-Low Laptop (0 GPU)</text>
+<text x="596.0" y="148.0" font-size="10.5" font-weight="600" fill="#1D4ED8" text-anchor="end">5.6 GB RAM | 12.3 tok/s @ 500K (1M ctx)</text>
+<rect x="56.0" y="158.0" width="36.3" height="34.0" rx="5" fill="#4338CA" stroke="#FFFFFF" stroke-width="1.2"/>
+<rect x="94.3" y="158.0" width="48.6" height="34.0" rx="5" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="118.6" y="179.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">3G</text>
+<rect x="144.9" y="158.0" width="254.7" height="34.0" rx="5" fill="#B45309" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="272.3" y="179.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">Cold MoE NVMe</text>
+<rect x="401.6" y="158.0" width="192.4" height="34.0" rx="5" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="497.8" y="179.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">PLE NVMe 11.5G</text>
+<text x="56.0" y="234.0" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">Standard Laptop (0 GPU)</text>
+<text x="596.0" y="234.0" font-size="10.5" font-weight="600" fill="#1D4ED8" text-anchor="end">7.6 GB RAM | 18.7 tok/s @ 250K-750K (1M ctx)</text>
+<rect x="56.0" y="244.0" width="36.3" height="34.0" rx="5" fill="#4338CA" stroke="#FFFFFF" stroke-width="1.2"/>
+<rect x="94.3" y="244.0" width="82.4" height="34.0" rx="5" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="135.5" y="265.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">MoE LRU 5G</text>
+<rect x="178.7" y="244.0" width="220.9" height="34.0" rx="5" fill="#B45309" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="289.1" y="265.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">Cold MoE NVMe</text>
+<rect x="401.6" y="244.0" width="192.4" height="34.0" rx="5" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="497.8" y="265.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">PLE NVMe 11.5G</text>
+<text x="56.0" y="320.0" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">RTX 4080 Zero-RAM NVMe</text>
+<text x="596.0" y="320.0" font-size="10.5" font-weight="600" fill="#1D4ED8" text-anchor="end">0.25 GB RAM + 13 GB VRAM | 62.4 tok/s (2.5K) / 21.9 (138K)</text>
+<rect x="56.0" y="330.0" width="36.3" height="34.0" rx="5" fill="#4338CA" stroke="#FFFFFF" stroke-width="1.2"/>
+<rect x="94.3" y="330.0" width="166.8" height="34.0" rx="5" fill="#6D28D9" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="177.7" y="351.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">VRAM Zipf 10G</text>
+<rect x="263.1" y="330.0" width="136.5" height="34.0" rx="5" fill="#B45309" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="331.3" y="351.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">NVMe MoE</text>
+<rect x="401.6" y="330.0" width="192.4" height="34.0" rx="5" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="497.8" y="351.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">PLE NVMe 11.5G</text>
+<text x="56.0" y="406.0" font-size="12.5" font-weight="700" fill="#0F172A" text-anchor="start">RTX 4080 Pinned DMA</text>
+<text x="596.0" y="406.0" font-size="10.5" font-weight="600" fill="#1D4ED8" text-anchor="end">18.2 GB Pinned RAM + 13 GB VRAM | 105.7 tok/s / 1,011 prefill</text>
+<rect x="56.0" y="416.0" width="36.3" height="34.0" rx="5" fill="#4338CA" stroke="#FFFFFF" stroke-width="1.2"/>
+<rect x="94.3" y="416.0" width="166.8" height="34.0" rx="5" fill="#6D28D9" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="177.7" y="437.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">VRAM 10G (93% hit)</text>
+<rect x="263.1" y="416.0" width="136.5" height="34.0" rx="5" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="331.3" y="437.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">Pinned DMA</text>
+<rect x="401.6" y="416.0" width="192.4" height="34.0" rx="5" fill="#0F766E" stroke="#FFFFFF" stroke-width="1.2"/>
+<text x="497.8" y="437.0" font-size="9.6" font-weight="700" fill="#FFFFFF" text-anchor="middle">PLE NVMe 11.5G</text>
+<rect x="56.0" y="496.0" width="12.0" height="12.0" rx="2" fill="#4338CA" stroke="none" stroke-width="1.2"/>
+<text x="72.0" y="506.0" font-size="9.8" font-weight="600" fill="#0F172A" text-anchor="start">Hot Core (2.27G)</text>
+<rect x="182.0" y="496.0" width="12.0" height="12.0" rx="2" fill="#6D28D9" stroke="none" stroke-width="1.2"/>
+<text x="198.0" y="506.0" font-size="9.8" font-weight="600" fill="#0F172A" text-anchor="start">VRAM Zipf MoE</text>
+<rect x="305.0" y="496.0" width="12.0" height="12.0" rx="2" fill="#1D4ED8" stroke="none" stroke-width="1.2"/>
+<text x="321.0" y="506.0" font-size="9.8" font-weight="600" fill="#0F172A" text-anchor="start">RAM MoE</text>
+<rect x="392.0" y="496.0" width="12.0" height="12.0" rx="2" fill="#B45309" stroke="none" stroke-width="1.2"/>
+<text x="408.0" y="506.0" font-size="9.8" font-weight="600" fill="#0F172A" text-anchor="start">NVMe Cold MoE</text>
+<rect x="500.0" y="496.0" width="12.0" height="12.0" rx="2" fill="#0F766E" stroke="none" stroke-width="1.2"/>
+<text x="516.0" y="506.0" font-size="9.8" font-weight="600" fill="#0F172A" text-anchor="start">0-RAM PLE NVMe</text>
+<rect x="636.0" y="76.0" width="548.0" height="456.0" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="910.0" y="102.0" font-size="14" font-weight="700" fill="#0F172A" text-anchor="middle">(B) Honest Scientific Ablations &amp; Live Pass Rates</text>
+<text x="910.0" y="120.0" font-size="11" font-weight="400" fill="#475569" text-anchor="middle">Direct Before/After Proofs Driving Each Physical Design Decision</text>
+<text x="654.0" y="154.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="start">Semantic Crystal (exp21)</text>
+<rect x="654.0" y="162.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="654.0" y="162.0" width="4.0" height="12.0" rx="3" fill="#94A3B8" stroke="none" stroke-width="1.2"/>
+<text x="654.0" y="188.0" font-size="9.8" font-weight="600" fill="#475569" text-anchor="start">N-gram Hash: 1.86%</text>
+<line x1="878.0" y1="168.0" x2="908.0" y2="168.0" stroke="#0F766E" stroke-width="2.0" marker-end="url(#arr)"/>
+<rect x="918.0" y="162.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="918.0" y="162.0" width="211.4" height="12.0" rx="3" fill="#0F766E" stroke="none" stroke-width="1.2"/>
+<text x="918.0" y="188.0" font-size="10" font-weight="700" fill="#0F766E" text-anchor="start">Spinor PK: 98.34%</text>
+<text x="654.0" y="216.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="start">64K Needle Wall (exp22/23)</text>
+<rect x="654.0" y="224.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="654.0" y="224.0" width="4.3" height="12.0" rx="3" fill="#94A3B8" stroke="none" stroke-width="1.2"/>
+<text x="654.0" y="250.0" font-size="9.8" font-weight="600" fill="#475569" text-anchor="start">Pure O(1): 2.0%</text>
+<line x1="878.0" y1="230.0" x2="908.0" y2="230.0" stroke="#1D4ED8" stroke-width="2.0" marker-end="url(#arr)"/>
+<rect x="918.0" y="224.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="918.0" y="224.0" width="215.0" height="12.0" rx="3" fill="#1D4ED8" stroke="none" stroke-width="1.2"/>
+<text x="918.0" y="250.0" font-size="10" font-weight="700" fill="#1D4ED8" text-anchor="start">Spinor-LSH (512KB): 100%</text>
+<text x="654.0" y="278.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="start">Qwen3 16.5K Code (exp31)</text>
+<rect x="654.0" y="286.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="654.0" y="286.0" width="143.4" height="12.0" rx="3" fill="#94A3B8" stroke="none" stroke-width="1.2"/>
+<text x="654.0" y="312.0" font-size="9.8" font-weight="600" fill="#475569" text-anchor="start">Full O(L^2): 66.7% (4/6)</text>
+<line x1="878.0" y1="292.0" x2="908.0" y2="292.0" stroke="#4338CA" stroke-width="2.0" marker-end="url(#arr)"/>
+<rect x="918.0" y="286.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="918.0" y="286.0" width="215.0" height="12.0" rx="3" fill="#4338CA" stroke="none" stroke-width="1.2"/>
+<text x="918.0" y="312.0" font-size="10" font-weight="700" fill="#4338CA" text-anchor="start">Barnes-Hut Top-8: 100% (6/6)</text>
+<text x="654.0" y="340.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="start">VRAM Zipf Cache (RTX 4080)</text>
+<rect x="654.0" y="348.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="654.0" y="348.0" width="154.8" height="12.0" rx="3" fill="#94A3B8" stroke="none" stroke-width="1.2"/>
+<text x="654.0" y="374.0" font-size="9.8" font-weight="600" fill="#475569" text-anchor="start">Unbalanced: 72.0% hit</text>
+<line x1="878.0" y1="354.0" x2="908.0" y2="354.0" stroke="#6D28D9" stroke-width="2.0" marker-end="url(#arr)"/>
+<rect x="918.0" y="348.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="918.0" y="348.0" width="202.1" height="12.0" rx="3" fill="#6D28D9" stroke="none" stroke-width="1.2"/>
+<text x="918.0" y="374.0" font-size="10" font-weight="700" fill="#6D28D9" text-anchor="start">Lagrange-Opt: 94.0% hit</text>
+<text x="654.0" y="402.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="start">100K Zero-Hint A/B (V6.3)</text>
+<rect x="654.0" y="410.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="654.0" y="410.0" width="172.0" height="12.0" rx="3" fill="#94A3B8" stroke="none" stroke-width="1.2"/>
+<text x="654.0" y="436.0" font-size="9.8" font-weight="600" fill="#475569" text-anchor="start">V5-Rigid: 80% (4/5)</text>
+<line x1="878.0" y1="416.0" x2="908.0" y2="416.0" stroke="#15803D" stroke-width="2.0" marker-end="url(#arr)"/>
+<rect x="918.0" y="410.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="918.0" y="410.0" width="215.0" height="12.0" rx="3" fill="#15803D" stroke="none" stroke-width="1.2"/>
+<text x="918.0" y="436.0" font-size="10" font-weight="700" fill="#15803D" text-anchor="start">V6.3 Adaptive: 100% (5/5, 82 tok/s)</text>
+<text x="654.0" y="464.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="start">204K GPU + 1M CPU Proofs</text>
+<rect x="654.0" y="472.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="654.0" y="472.0" width="215.0" height="12.0" rx="3" fill="#1D4ED8" stroke="none" stroke-width="1.2"/>
+<text x="654.0" y="498.0" font-size="9.8" font-weight="600" fill="#475569" text-anchor="start">200K RTX 4080: 6/6</text>
+<line x1="878.0" y1="478.0" x2="908.0" y2="478.0" stroke="#15803D" stroke-width="2.0" marker-end="url(#arr)"/>
+<rect x="918.0" y="472.0" width="215.0" height="12.0" rx="3" fill="#E2E8F0" stroke="none" stroke-width="1.2"/>
+<rect x="918.0" y="472.0" width="215.0" height="12.0" rx="3" fill="#15803D" stroke="none" stroke-width="1.2"/>
+<text x="918.0" y="498.0" font-size="10" font-weight="700" fill="#15803D" text-anchor="start">1,038,504 tok CPU: 7/7 (100%)</text>
+
+</svg>

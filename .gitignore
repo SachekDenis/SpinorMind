@@ -1,0 +1,36 @@
+# Build outputs & binaries
+*.exe
+*.obj
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.o
+*.so
+*.dll
+build/
+bin/
+
+# Model weights, caches, and runtime checkpoints
+*.gguf
+*.sq4x
+*.sq4l
+*.sq4s
+*.qbpe
+*.smind
+*.scry
+*.pt
+*.pth
+*.safetensors
+models/
+checkpoints/
+tmp_*/
+
+# Python & IDE
+__pycache__/
+*.py[cod]
+.venv/
+.uv_cache/
+.vscode/
+.idea/
+*.log

@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1220 760" width="1220" height="760" style="background:#FFFFFF;font-family:Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+<defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#475569"/>
+  </marker>
+  <marker id="arr_blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#1D4ED8"/>
+  </marker>
+  <marker id="arr_teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0F766E"/>
+  </marker>
+  <marker id="arr_red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#B91C1C"/>
+  </marker>
+</defs>
+<rect width="1220" height="760" fill="#FFFFFF"/>
+<text x="610.0" y="36.0" font-size="20" font-weight="700" fill="#0F172A" text-anchor="middle">Figure 1. SpinorMind: Unified Five-Level Field-Theoretic Architecture</text>
+<text x="610.0" y="58.0" font-size="13" font-weight="400" fill="#475569" text-anchor="middle">From Gauge-Invariant Micro-Dynamics to Million-Token Self-Adapting Barnes-Hut &amp; Physical Memory Thermodynamics</text>
+<rect x="40.0" y="84.0" width="870.0" height="114.0" rx="10" fill="#F8FAFC" stroke="#6D28D9" stroke-width="1.6"/>
+<rect x="40.0" y="84.0" width="108.0" height="114.0" rx="10" fill="#EDE9FE" stroke="#6D28D9" stroke-width="1.6"/>
+<text x="94.0" y="132.0" font-size="14" font-weight="800" fill="#6D28D9" text-anchor="middle">LEVEL 5</text>
+<text x="94.0" y="152.0" font-size="11" font-weight="600" fill="#475569" text-anchor="middle">Hardware</text>
+<text x="166.0" y="112.0" font-size="15" font-weight="700" fill="#0F172A" text-anchor="start">Physical Memory Thermodynamics</text>
+<text x="166.0" y="135.0" font-size="10.6" font-weight="400" fill="#475569" text-anchor="start">3-Tier Residency by Access Entropy: Tier 0 Hot Core (2.27 GB) | Tier 1 Lagrange-Opt Zipf MoE | Tier 2 Direct-NVMe PLE (11.52 GB, 0 RAM)</text>
+<rect x="166.0" y="149.0" width="726.0" height="34.0" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<text x="178.0" y="170.0" font-size="10.6" font-weight="600" fill="#6D28D9" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Code', Consolas, monospace">min sum s_l m(c_l) s.t. sum s_l c_l = B  =&gt;  c_l = const (92-96.5% Zipf hit)</text>
+<rect x="928.0" y="84.0" width="252.0" height="114.0" rx="10" fill="#EDE9FE" stroke="#6D28D9" stroke-width="1.4"/>
+<text x="1054.0" y="110.0" font-size="10" font-weight="700" fill="#6D28D9" text-anchor="middle">VERIFIED PROOF</text>
+<rect x="942.0" y="120.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#6D28D9" stroke-width="1.0"/>
+<text x="1054.0" y="140.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">1M ctx in 5.6-7.6 GB RAM</text>
+<rect x="942.0" y="157.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#6D28D9" stroke-width="1.0"/>
+<text x="1054.0" y="177.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">0.25 GB RAM Zero-RAM GPU</text>
+<line x1="475.0" y1="199.0" x2="475.0" y2="212.0" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+<line x1="505.0" y1="213.0" x2="505.0" y2="200.0" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="40.0" y="214.0" width="870.0" height="114.0" rx="10" fill="#F8FAFC" stroke="#1D4ED8" stroke-width="1.6"/>
+<rect x="40.0" y="214.0" width="108.0" height="114.0" rx="10" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.6"/>
+<text x="94.0" y="262.0" font-size="14" font-weight="800" fill="#1D4ED8" text-anchor="middle">LEVEL 4</text>
+<text x="94.0" y="282.0" font-size="11" font-weight="600" fill="#475569" text-anchor="middle">Global Field</text>
+<text x="166.0" y="242.0" font-size="15" font-weight="700" fill="#0F172A" text-anchor="start">Self-Adapting Astrophysical Barnes-Hut (NoPE Space)</text>
+<text x="166.0" y="265.0" font-size="10.6" font-weight="400" fill="#475569" text-anchor="start">3-Level Semantic-IVF (192d NoPE) + Partial-RoPE YaRN (4x) + Coherence Wavefront + Entropy Top-P + Random-Phase Far-Field</text>
+<rect x="166.0" y="279.0" width="726.0" height="34.0" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<text x="178.0" y="300.0" font-size="10.6" font-weight="600" fill="#1D4ED8" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Code', Consolas, monospace">K_dyn = clamp(ceil(2.2 * exp(H)), 40, K_max)  |  s_c^FF = (q.k_mean)/sqrt(d) + 0.25 ln(N_rem)</text>
+<rect x="928.0" y="214.0" width="252.0" height="114.0" rx="10" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.4"/>
+<text x="1054.0" y="240.0" font-size="10" font-weight="700" fill="#1D4ED8" text-anchor="middle">VERIFIED PROOF</text>
+<rect x="942.0" y="250.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.0"/>
+<text x="1054.0" y="270.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">1,011 / 82 tok/s @ 100K (4080)</text>
+<rect x="942.0" y="287.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#1D4ED8" stroke-width="1.0"/>
+<text x="1054.0" y="307.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">1,038,504 tok: 7/7 PASS (CPU)</text>
+<line x1="475.0" y1="329.0" x2="475.0" y2="342.0" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+<line x1="505.0" y1="343.0" x2="505.0" y2="330.0" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="40.0" y="344.0" width="870.0" height="114.0" rx="10" fill="#F8FAFC" stroke="#0F766E" stroke-width="1.6"/>
+<rect x="40.0" y="344.0" width="108.0" height="114.0" rx="10" fill="#CCFBF1" stroke="#0F766E" stroke-width="1.6"/>
+<text x="94.0" y="392.0" font-size="14" font-weight="800" fill="#0F766E" text-anchor="middle">LEVEL 3</text>
+<text x="94.0" y="412.0" font-size="11" font-weight="600" fill="#475569" text-anchor="middle">Scale Split</text>
+<text x="166.0" y="372.0" font-size="15" font-weight="700" fill="#0F172A" text-anchor="start">UV/IR Spectral Field Splitting &amp; Semantic Crystal</text>
+<text x="166.0" y="395.0" font-size="10.6" font-weight="400" fill="#475569" text-anchor="start">Wilsonian Scale Split: Exact UV Ring (16-32 tok in L1/SRAM) + Sparse Lossless IR (4KB Q8_0 Pages) + Semantic Product-Key Crystal</text>
+<rect x="166.0" y="409.0" width="726.0" height="34.0" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<text x="178.0" y="430.0" font-size="10.6" font-weight="600" fill="#0F766E" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Code', Consolas, monospace">Solves O(1) Wall (2% -&gt; 100% 64K recall) | Beats Full O(L^2) on 16.5K needles (6/6 vs 4/6)</text>
+<rect x="928.0" y="344.0" width="252.0" height="114.0" rx="10" fill="#CCFBF1" stroke="#0F766E" stroke-width="1.4"/>
+<text x="1054.0" y="370.0" font-size="10" font-weight="700" fill="#0F766E" text-anchor="middle">VERIFIED PROOF</text>
+<rect x="942.0" y="380.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.0"/>
+<text x="1054.0" y="400.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">768x KV Compression (512 KB)</text>
+<rect x="942.0" y="417.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.0"/>
+<text x="1054.0" y="437.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">98.34% Paraphrase Recall</text>
+<line x1="475.0" y1="459.0" x2="475.0" y2="472.0" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+<line x1="505.0" y1="473.0" x2="505.0" y2="460.0" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="40.0" y="474.0" width="870.0" height="114.0" rx="10" fill="#F8FAFC" stroke="#B45309" stroke-width="1.6"/>
+<rect x="40.0" y="474.0" width="108.0" height="114.0" rx="10" fill="#FEF3C7" stroke="#B45309" stroke-width="1.6"/>
+<text x="94.0" y="522.0" font-size="14" font-weight="800" fill="#B45309" text-anchor="middle">LEVEL 2</text>
+<text x="94.0" y="542.0" font-size="11" font-weight="600" fill="#475569" text-anchor="middle">Thinking</text>
+<text x="166.0" y="502.0" font-size="15" font-weight="700" fill="#0F172A" text-anchor="start">CFL-Stabilized Variational Lyapunov Reasoning</text>
+<text x="166.0" y="525.0" font-size="10.6" font-weight="400" fill="#475569" text-anchor="start">Conservative Gradient Relaxation on Explicit Scalar Helmholtz Free Energy F(z; x) with Symmetric Coupling W_sym and Adaptive CFL Step Control</text>
+<rect x="166.0" y="539.0" width="726.0" height="34.0" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<text x="178.0" y="560.0" font-size="10.6" font-weight="600" fill="#B45309" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Code', Consolas, monospace">z^(k+1) = z^(k) - eta_k grad F(z^(k); x)   =&gt;   F(z^(k+1)) &lt;= F(z^(k)) - (eta_k/2) ||grad F||^2</text>
+<rect x="928.0" y="474.0" width="252.0" height="114.0" rx="10" fill="#FEF3C7" stroke="#B45309" stroke-width="1.4"/>
+<text x="1054.0" y="500.0" font-size="10" font-weight="700" fill="#B45309" text-anchor="middle">VERIFIED PROOF</text>
+<rect x="942.0" y="510.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#B45309" stroke-width="1.0"/>
+<text x="1054.0" y="530.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">100.0% Monotonic (864/864)</text>
+<rect x="942.0" y="547.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#B45309" stroke-width="1.0"/>
+<text x="1054.0" y="567.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">100% Math / 95% OOD RAG</text>
+<line x1="475.0" y1="589.0" x2="475.0" y2="602.0" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+<line x1="505.0" y1="603.0" x2="505.0" y2="590.0" stroke="#475569" stroke-width="1.8" marker-end="url(#arr)"/>
+<rect x="40.0" y="604.0" width="870.0" height="114.0" rx="10" fill="#F8FAFC" stroke="#4338CA" stroke-width="1.6"/>
+<rect x="40.0" y="604.0" width="108.0" height="114.0" rx="10" fill="#E0E7FF" stroke="#4338CA" stroke-width="1.6"/>
+<text x="94.0" y="652.0" font-size="14" font-weight="800" fill="#4338CA" text-anchor="middle">LEVEL 1</text>
+<text x="94.0" y="672.0" font-size="11" font-weight="600" fill="#475569" text-anchor="middle">Local Core</text>
+<text x="166.0" y="632.0" font-size="15" font-weight="700" fill="#0F172A" text-anchor="start">Micro-Dynamics: SU(2) Spinor Gauge &amp; Gilbert Dissipation</text>
+<text x="166.0" y="655.0" font-size="10.6" font-weight="400" fill="#475569" text-anchor="start">Norm-Preserving Unitary Precession U(w) in SU(2) Coupled with Rank-1 Orthogonal Erasure &amp; Selective Write (Landau-Lifshitz-Gilbert Analog)</text>
+<rect x="166.0" y="669.0" width="726.0" height="34.0" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<text x="178.0" y="690.0" font-size="10.6" font-weight="600" fill="#4338CA" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Code', Consolas, monospace">Psi_t = (I - beta_t k_t k_t^H) exp(i w_t . sigma) Psi_{t-1} + beta_t v_t k_t^H</text>
+<rect x="928.0" y="604.0" width="252.0" height="114.0" rx="10" fill="#E0E7FF" stroke="#4338CA" stroke-width="1.4"/>
+<text x="1054.0" y="630.0" font-size="10" font-weight="700" fill="#4338CA" text-anchor="middle">VERIFIED PROOF</text>
+<rect x="942.0" y="640.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.0"/>
+<text x="1054.0" y="660.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">100.0% D4 Tracking (L=1024)</text>
+<rect x="942.0" y="677.0" width="224.0" height="30.0" rx="6" fill="#FFFFFF" stroke="#4338CA" stroke-width="1.0"/>
+<text x="1054.0" y="697.0" font-size="11.5" font-weight="700" fill="#0F172A" text-anchor="middle">2.77x Thermal Noise Margin</text>
+<text x="610.0" y="744.0" font-size="11.5" font-weight="500" fill="#475569" text-anchor="middle">Every level is governed by a physical invariant (unitarity, Lyapunov descent, spectral separation, phase coherence, memory entropy) rather than ad-hoc heuristics.</text>
+
+</svg>
