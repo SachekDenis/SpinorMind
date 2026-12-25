@@ -1,6 +1,6 @@
 # Spinor Fields Are All Attention Needed: Transformers as Coarse Emulators of Physical Sequence Dynamics
 
-**Project SpinorMind Research** — *December 2026*  
+**Dzianis Sachak** (*Project SpinorMind*) — *December 2026*  
 *Languages:* **English** | **[Русская версия](SPINORMIND_PAPER_RU.md)** | **[arXiv LaTeX](spinormind_paper.tex)** | **[Interactive Visual Atlas](../docs/visual_atlas.html)**
 
 ---

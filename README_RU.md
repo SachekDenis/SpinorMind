@@ -126,7 +126,7 @@ python engine/build_qwen4_lm_index.py --sq4x models/spinor_qwen4_35b.sq4x --out 
 ```bibtex
 @article{spinormind2026,
   title   = {Spinor Fields Are All Attention Needed: Transformers as Coarse Emulators of Physical Sequence Dynamics},
-  author  = {Project SpinorMind Research},
+  author  = {Dzianis Sachak},
   year    = {2026}
 }
 ```

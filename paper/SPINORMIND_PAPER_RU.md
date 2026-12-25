@@ -1,6 +1,6 @@
 # Спинорные поля — всё, что было нужно вниманию: трансформеры как грубый эмулятор физической динамики
 
-**Project SpinorMind Research** — *Декабрь 2026*  
+**Dzianis Sachak** (*Project SpinorMind*) — *Декабрь 2026*  
 *Языки:* **[English Version](SPINORMIND_PAPER.md)** | **Русская версия** | **[arXiv LaTeX](spinormind_paper.tex)** | **[Интерактивный Визуальный Атлас](../docs/visual_atlas.html)**
 
 ---

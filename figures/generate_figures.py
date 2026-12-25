@@ -764,7 +764,7 @@ def gen_visual_atlas():
 <main>
   {"".join(panels_html)}
 </main>
-<footer>SpinorMind Research (2026) — All figures generated programmatically from verified_metrics.json with zero external dependencies.</footer>
+<footer>Dzianis Sachak · Project SpinorMind (2026) — All figures generated programmatically from verified_metrics.json with zero external dependencies.</footer>
 <script>
 function showTab(id, btn) {{
   document.body.classList.remove('show-all');
