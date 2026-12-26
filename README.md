@@ -89,7 +89,20 @@ Read the complete step-by-step proofs in **[paper/SPINORMIND_PAPER.md](paper/SPI
 
 ## Quick Start
 
-### 1. Build All 3 Bare-Metal Engines in One Command (Windows MSVC 2022 + CUDA 12.8)
+### 1. Build the Engines
+
+On Linux x86-64, use GCC with OpenMP support and the CUDA Toolkit for the optional GPU engine. Binaries are written to `bin/`.
+
+```bash
+./engine/build.sh                   # CPU AVX-512 VNNI, CUDA sm_89, and V5 emulator
+./engine/build.sh --cpu-only        # CPU engine and V5 emulator
+./engine/build.sh --cpu-only --avx2 # Use AVX2 for the CPU engine
+```
+
+Use `--cuda-arch sm_NN` to target a different NVIDIA GPU. Set `CXX` or `NVCC` to select alternate compiler executables.
+
+On Windows, use MSVC 2022 and CUDA 12.8.
+
 ```powershell
 .\engine\build.ps1                # Builds CPU V6.3 AVX-512-VNNI + CUDA V6.3 sm_89 + V5 Physical Emulator into .\bin\
 .\engine\build.ps1 -CpuOnly       # CPU-only AVX-512-VNNI build (no NVIDIA GPU required)

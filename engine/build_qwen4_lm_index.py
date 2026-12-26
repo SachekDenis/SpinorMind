@@ -15,19 +15,34 @@ Physics / Information-Theoretic Motivation:
   -> Cuts LM-Head DDR5 traffic by 120x (417 MB -> 3.4 MB) with ~99.5-100% Top-1 agreement!
 """
 from __future__ import annotations
-import struct, sys, time
+import argparse
+import json
+import struct
+import time
 from pathlib import Path
 import numpy as np
 import torch
 
-sys.path.insert(0, r"i:\ClaudeProjects\Interference\strata-arc140v\model-tools\engine\third_party\strata-gguf-py")
 import gguf
 
 SQLP_MAGIC = 0x53514C50  # "SQLP" (SpinorQ4 LM PQ-64)
 
 def main():
-    gguf_path = Path(r"e:\AI\models\baa-ai__Qwen4-35B-A3B-RAM-32GB-GGUF-Aligned\Qwen4-35B-A3B-RAM-32GB-Aligned.gguf")
-    out_path = Path("models/qwen4_lm_pq128.sq4l")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--sq4x", type=Path, default=Path("models/spinor_qwen4_35b.sq4x"))
+    parser.add_argument("--out", type=Path, default=Path("models/qwen4_lm_pq128.sq4l"))
+    args = parser.parse_args()
+
+    with args.sq4x.open("rb") as manifest:
+        header = manifest.read(16)
+        if len(header) != 16:
+            parser.error(f"Truncated SQ4X header in {args.sq4x}")
+        magic, version, metadata_size, _ = struct.unpack("<4I", header)
+        if magic != 0x53513458 or version != 1:
+            parser.error(f"Invalid SQ4X header in {args.sq4x}")
+        metadata = json.loads(manifest.read(metadata_size))
+    gguf_path = Path(metadata["gguf_path"])
+    out_path = args.out
     M_sub = 128
     K_cent = 256
     n_iters = 20

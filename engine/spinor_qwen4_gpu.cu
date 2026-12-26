@@ -45,6 +45,9 @@
 #include <windows.h>
 #include <shellapi.h>
 #pragma comment(lib, "shell32.lib")
+#else
+#include "posix_read.h"
+#include <sys/mman.h>
 #endif
 
 #define CUDA_CHECK(call) do { \
@@ -4387,11 +4390,14 @@ public:
     HANDLE gguf_h = INVALID_HANDLE_VALUE;
     HANDLE nvme_kv_h = INVALID_HANDLE_VALUE;
     HANDLE nvme_kv_map = nullptr;
-    uint8_t* nvme_kv_view = nullptr;
     HANDLE nvme_mp_h = INVALID_HANDLE_VALUE;
     HANDLE nvme_mp_map = nullptr;
-    uint8_t* nvme_mp_view = nullptr;
+#else
+    int gguf_fd = -1;
+    size_t nvme_mp_map_bytes = 0;
 #endif
+    uint8_t* nvme_kv_view = nullptr;
+    uint8_t* nvme_mp_view = nullptr;
     std::atomic<uint64_t> nvme_kv_next_page{0};
     uint64_t nvme_kv_max_pages = 0;
     std::atomic<uint64_t> nvme_mp_next_leaf{0};
@@ -4569,6 +4575,10 @@ public:
         if (nvme_kv_map)  { CloseHandle(nvme_kv_map); nvme_kv_map = nullptr; }
         if (nvme_kv_h != INVALID_HANDLE_VALUE) { CloseHandle(nvme_kv_h); nvme_kv_h = INVALID_HANDLE_VALUE; }
         if (gguf_h != INVALID_HANDLE_VALUE) { CloseHandle(gguf_h); gguf_h = INVALID_HANDLE_VALUE; }
+#else
+        if (gguf_fd >= 0) { close(gguf_fd); gguf_fd = -1; }
+        if (nvme_mp_view) { munmap(nvme_mp_view, nvme_mp_map_bytes); nvme_mp_view = nullptr; }
+        if (nvme_kv_view) { munmap(nvme_kv_view, nvme_kv_max_pages * 4096ull); nvme_kv_view = nullptr; }
 #endif
         if (cublas) { cublasDestroy(cublas); cublas = nullptr; }
         for (int i = 0; i < 2; ++i) {
@@ -4623,10 +4633,30 @@ public:
         if (tier1_pinned && !h_tier1_ram.empty()) { cudaHostUnregister(h_tier1_ram.data()); tier1_pinned = false; }
     }
 
+#ifndef _WIN32
+    static uint8_t* map_nvme_file(const std::string& path, uint64_t size) {
+        int fd = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+        if (fd < 0) {
+            std::fprintf(stderr, "Failed to open %s: %s\n", path.c_str(), std::strerror(errno));
+            return nullptr;
+        }
+        void* mapping = MAP_FAILED;
+        if (ftruncate(fd, static_cast<off_t>(size)) == 0)
+            mapping = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        const int mapping_error = errno;
+        close(fd);
+        if (mapping == MAP_FAILED) {
+            std::fprintf(stderr, "Failed to map %s: %s\n", path.c_str(), std::strerror(mapping_error));
+            return nullptr;
+        }
+        return static_cast<uint8_t*>(mapping);
+    }
+#endif
+
     bool open_nvme_kv(const std::string& path, double max_gb) {
-#ifdef _WIN32
         uint64_t sz = (uint64_t)(max_gb * 1024.0 * 1024.0 * 1024.0);
         sz = (sz + 4095ull) & ~4095ull;
+#ifdef _WIN32
         nvme_kv_h = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                 nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_RANDOM_ACCESS, nullptr);
         if (nvme_kv_h == INVALID_HANDLE_VALUE) { std::fprintf(stderr, "Failed to open NVMe-KV %s\n", path.c_str()); return false; }
@@ -4637,19 +4667,20 @@ public:
         if (!nvme_kv_map) { std::fprintf(stderr, "Failed to map NVMe-KV %s\n", path.c_str()); return false; }
         nvme_kv_view = (uint8_t*)MapViewOfFile(nvme_kv_map, FILE_MAP_ALL_ACCESS, 0, 0, 0);
         if (!nvme_kv_view) { std::fprintf(stderr, "Failed to view NVMe-KV %s\n", path.c_str()); return false; }
+#else
+        nvme_kv_view = map_nvme_file(path, sz);
+        if (!nvme_kv_view) return false;
+#endif
         nvme_kv_max_pages = sz / 4096ull;
         use_bh = true;
         std::printf("[GPU NVMe-KV] Direct-Mapped 4KB Page Store: %s (%.1f GB cap, 0 VRAM / 0 RAM!)\n", path.c_str(), max_gb);
         return true;
-#else
-        return false;
-#endif
     }
 
     bool open_nvme_mp(const std::string& path, double max_gb) {
-#ifdef _WIN32
         uint64_t sz = (uint64_t)(max_gb * 1024.0 * 1024.0 * 1024.0);
         sz = (sz + 4095ull) & ~4095ull;
+#ifdef _WIN32
         nvme_mp_h = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                 nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_RANDOM_ACCESS, nullptr);
         if (nvme_mp_h == INVALID_HANDLE_VALUE) { std::fprintf(stderr, "Failed to open NVMe-MP %s\n", path.c_str()); return false; }
@@ -4660,13 +4691,15 @@ public:
         if (!nvme_mp_map) { std::fprintf(stderr, "Failed to map NVMe-MP %s\n", path.c_str()); return false; }
         nvme_mp_view = (uint8_t*)MapViewOfFile(nvme_mp_map, FILE_MAP_ALL_ACCESS, 0, 0, 0);
         if (!nvme_mp_view) { std::fprintf(stderr, "Failed to view NVMe-MP %s\n", path.c_str()); return false; }
+#else
+        nvme_mp_view = map_nvme_file(path, sz);
+        if (!nvme_mp_view) return false;
+        nvme_mp_map_bytes = sz;
+#endif
         nvme_mp_max_leaves = sz / sizeof(BHLeafDisk);
         use_bh = true;
         std::printf("[GPU NVMe-MP] Direct-Mapped 640B Leaf Multipole Store: %s (%.2f GB cap, 0 RAM leaves!)\n", path.c_str(), max_gb);
         return true;
-#else
-        return false;
-#endif
     }
 
     void pread_gguf(uint64_t abs_off, void* dst, size_t n_bytes) const {
@@ -4679,6 +4712,8 @@ public:
             if (br == 0) break;
             p += br; off += br; rem -= br;
         }
+#else
+        pread_exact(gguf_fd, gguf_path.c_str(), abs_off, dst, n_bytes);
 #endif
     }
 
@@ -4745,6 +4780,12 @@ public:
         gguf_h = CreateFileA(gguf_path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_RANDOM_ACCESS, nullptr);
         if (gguf_h == INVALID_HANDLE_VALUE) { std::fprintf(stderr, "Failed to open GGUF %s\n", gguf_path.c_str()); return false; }
+#else
+        gguf_fd = open(gguf_path.c_str(), O_RDONLY | O_CLOEXEC);
+        if (gguf_fd < 0) {
+            std::fprintf(stderr, "Failed to open GGUF %s: %s\n", gguf_path.c_str(), std::strerror(errno));
+            return false;
+        }
 #endif
 
         CUDA_CHECK(cudaSetDevice(0));
@@ -5449,36 +5490,30 @@ public:
         return (hkv < (int)st.bh_mp.size()) ? (int)st.bh_mp[hkv].size() : 0;
     }
     inline const BHMultipole256& bh_get_mp_st(const LayerGPUState& st, int hkv, int b) const {
-#ifdef _WIN32
         if (nvme_mp_view && !st.bh_leaf_id[hkv].empty()) {
             uint32_t lid = st.bh_leaf_id[hkv][b];
             if ((uint64_t)lid < nvme_mp_max_leaves)
                 return reinterpret_cast<const BHLeafDisk*>(nvme_mp_view)[lid].mp;
             static const BHMultipole256 zmp{}; return zmp;
         }
-#endif
         return st.bh_mp[hkv][b];
     }
     inline const BHMeta256& bh_get_meta_st(const LayerGPUState& st, int hkv, int b) const {
-#ifdef _WIN32
         if (nvme_mp_view && !st.bh_leaf_id[hkv].empty()) {
             uint32_t lid = st.bh_leaf_id[hkv][b];
             if ((uint64_t)lid < nvme_mp_max_leaves)
                 return reinterpret_cast<const BHLeafDisk*>(nvme_mp_view)[lid].meta;
             static const BHMeta256 zmt{}; return zmt;
         }
-#endif
         return st.bh_meta[hkv][b];
     }
     inline const BHPage4K_D256* bh_get_page_st(const LayerGPUState& st, int hkv, int b) const {
-#ifdef _WIN32
         if (nvme_kv_view) {
             uint64_t off = bh_get_meta_st(st, hkv, b).nvme_off;
             if (off + 4096ull <= nvme_kv_max_pages * 4096ull)
                 return reinterpret_cast<const BHPage4K_D256*>(nvme_kv_view + off);
             static const BHPage4K_D256 zpg{}; return &zpg;
         }
-#endif
         return &st.bh_pages[hkv][b];
     }
 
@@ -5522,17 +5557,14 @@ public:
                     for (int d = 0; d < 256; ++d) { mu[d] = 0.5f * (kmax[d] + kmin[d]); rad[d] = 0.5f * (kmax[d] - kmin[d]); }
                     mp.mu_sc  = quant_vec_n_host(mu,  mp.mu_q,  256);
                     mp.rad_sc = quant_vec_n_host(rad, mp.rad_q, 256);
-#ifdef _WIN32
                     if (nvme_kv_view) {
                         uint64_t pg_id = nvme_kv_next_page.fetch_add(1, std::memory_order_relaxed);
                         meta.nvme_off = pg_id * 4096ull;
                         if (meta.nvme_off + 4096ull <= nvme_kv_max_pages * 4096ull)
                             std::memcpy(nvme_kv_view + meta.nvme_off, &pg, 4096);
                     } else
-#endif
                     { st.bh_pages[hkv].push_back(pg); }
                     int leaf_id = 0;
-#ifdef _WIN32
                     if (nvme_mp_view) {
                         uint64_t lid = nvme_mp_next_leaf.fetch_add(1, std::memory_order_relaxed);
                         if (lid < nvme_mp_max_leaves) {
@@ -5542,7 +5574,6 @@ public:
                         st.bh_leaf_id[hkv].push_back((uint32_t)lid);
                         leaf_id = (int)st.bh_leaf_id[hkv].size() - 1;
                     } else
-#endif
                     {
                         st.bh_mp[hkv].push_back(mp);
                         st.bh_meta[hkv].push_back(meta);
@@ -5850,17 +5881,14 @@ public:
                         for (int d = 0; d < 256; ++d) { mu[d] = 0.5f * (kmax[d] + kmin[d]); rad[d] = 0.5f * (kmax[d] - kmin[d]); }
                         mp.mu_sc  = quant_vec_n_host(mu,  mp.mu_q,  256);
                         mp.rad_sc = quant_vec_n_host(rad, mp.rad_q, 256);
-#ifdef _WIN32
                         if (nvme_kv_view) {
                             uint64_t pg_id = nvme_kv_next_page.fetch_add(1, std::memory_order_relaxed);
                             meta.nvme_off = pg_id * 4096ull;
                             if (meta.nvme_off + 4096ull <= nvme_kv_max_pages * 4096ull)
                                 std::memcpy(nvme_kv_view + meta.nvme_off, &pg, 4096);
                         } else
-#endif
                         { st.bh_pages[hkv].push_back(pg); }
                         int leaf_id = 0;
-#ifdef _WIN32
                         if (nvme_mp_view) {
                             uint64_t lid = nvme_mp_next_leaf.fetch_add(1, std::memory_order_relaxed);
                             if (lid < nvme_mp_max_leaves) {
@@ -5870,7 +5898,6 @@ public:
                             st.bh_leaf_id[hkv].push_back((uint32_t)lid);
                             leaf_id = (int)st.bh_leaf_id[hkv].size() - 1;
                         } else
-#endif
                         { st.bh_mp[hkv].push_back(mp); st.bh_meta[hkv].push_back(meta); leaf_id = (int)st.bh_mp[hkv].size() - 1; }
                         if (use_ivf && bh_ivf_k > 0) {
                             float v_nope[192], n2 = 0.0f;

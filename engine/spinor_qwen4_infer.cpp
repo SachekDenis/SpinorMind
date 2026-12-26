@@ -43,6 +43,8 @@
 #include <psapi.h>
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "psapi.lib")
+#else
+#include "posix_read.h"
 #endif
 
 static constexpr uint32_t QBPE_MAGIC = 0x51425045; // "QBPE"
@@ -3751,6 +3753,9 @@ public:
     HANDLE nvme_mp_h = INVALID_HANDLE_VALUE;
     HANDLE nvme_mp_map = nullptr;
     uint8_t* nvme_mp_view = nullptr;
+#else
+    int gguf_fd = -1;
+    int e8_fd = -1;
 #endif
     std::atomic<uint64_t> nvme_kv_next_page{0};
     uint64_t nvme_kv_max_pages = 0;
@@ -3813,6 +3818,9 @@ public:
         if (gguf_h != INVALID_HANDLE_VALUE) { CloseHandle(gguf_h); gguf_h = INVALID_HANDLE_VALUE; }
         if (e8_async_h != INVALID_HANDLE_VALUE) { CloseHandle(e8_async_h); e8_async_h = INVALID_HANDLE_VALUE; }
         if (e8_h != INVALID_HANDLE_VALUE) { CloseHandle(e8_h); e8_h = INVALID_HANDLE_VALUE; }
+#else
+        if (gguf_fd >= 0) { close(gguf_fd); gguf_fd = -1; }
+        if (e8_fd >= 0) { close(e8_fd); e8_fd = -1; }
 #endif
     }
 
@@ -3919,8 +3927,8 @@ public:
         return st.bh_meta[hkv][b];
     }
 
-    void pread_handle(HANDLE h, uint64_t abs_off, void* dst, size_t n_bytes) const {
 #ifdef _WIN32
+    void pread_handle(HANDLE h, uint64_t abs_off, void* dst, size_t n_bytes) const {
         uint8_t* p = (uint8_t*)dst;
         size_t rem = n_bytes;
         uint64_t off = abs_off;
@@ -3934,12 +3942,14 @@ public:
             if (br == 0) break;
             p += br; off += br; rem -= br;
         }
-#endif
     }
+#endif
 
     void pread_gguf(uint64_t abs_off, void* dst, size_t n_bytes) const {
 #ifdef _WIN32
         pread_handle(gguf_h, abs_off, dst, n_bytes);
+#else
+        pread_exact(gguf_fd, gguf_path.c_str(), abs_off, dst, n_bytes);
 #endif
     }
 
@@ -4021,7 +4031,7 @@ public:
 #ifdef _WIN32
                 batch.issue(e8_async_h, e8_h, foff, dst, E8_EXP_BYTES);
 #else
-                pread_handle(e8_h, foff, dst, E8_EXP_BYTES);
+                pread_exact(e8_fd, e8_moe_path.c_str(), foff, dst, E8_EXP_BYTES);
 #endif
             }
         }
@@ -4109,6 +4119,12 @@ public:
         }
         gguf_async_h = CreateFileA(gguf_path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_RANDOM_ACCESS | FILE_FLAG_OVERLAPPED, nullptr);
+#else
+        gguf_fd = open(gguf_path.c_str(), O_RDONLY | O_CLOEXEC);
+        if (gguf_fd < 0) {
+            std::fprintf(stderr, "Failed to open GGUF %s: %s\n", gguf_path.c_str(), std::strerror(errno));
+            return false;
+        }
 #endif
 
         // Load Tier 0 (Hot Core, 2.27 GB) cleanly into contiguous 64B-aligned RAM!
@@ -4204,6 +4220,12 @@ public:
                 if (e8_h == INVALID_HANDLE_VALUE) { std::fprintf(stderr, "Failed to open E8 handle %s (err=%lu)\n", e8_moe_path.c_str(), GetLastError()); return false; }
                 e8_async_h = CreateFileA(e8_moe_path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                          nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_RANDOM_ACCESS | FILE_FLAG_OVERLAPPED, nullptr);
+#else
+                e8_fd = open(e8_moe_path.c_str(), O_RDONLY | O_CLOEXEC);
+                if (e8_fd < 0) {
+                    std::fprintf(stderr, "Failed to open E8 file %s: %s\n", e8_moe_path.c_str(), std::strerror(errno));
+                    return false;
+                }
 #endif
                 size_t budget_slots = std::max<size_t>((size_t)e8_n_layers * 8, (size_t)((moe_cache_gb * 1e9) / (double)E8_EXP_BYTES));
                 int mtp_slots = (e8_n_layers > n_layers && has_mtp) ? std::min<int>(n_experts, std::max<int>(32, (int)(budget_slots / 16))) : 0;
