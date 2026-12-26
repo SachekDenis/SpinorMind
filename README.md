@@ -154,11 +154,13 @@ python engine/convert_qwen4_e8.py --sq4x models/spinor_qwen4_35b.sq4x --vierbein
 ```
 
 On Windows, use `bin\spinor_qwen4_gpu.exe` with the same options. The engine
-loads the model once and streams an independent response to each line. Type
-`exit` or close stdin to quit. `--interactive` is an alias for `--chat`.
+loads the model once and uses earlier turns when responding. Type `/clear` to
+start a new conversation, or `exit` to quit. `--interactive` is an alias for `--chat`.
 Use `--prompt` or `--prompt-file` to submit an initial query on startup.
 Interactive mode defaults to a 1,024-token dense context and a 64-token
 prefill chunk to reduce VRAM use. Override these with `--max-ctx` and `--chunk`.
+With dense context, the engine drops the oldest complete turns as needed to
+make room for the next reply.
 
 ---
 

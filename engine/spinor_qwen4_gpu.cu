@@ -28,6 +28,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <deque>
 #include <random>
 #include <string>
 #include <unordered_map>
@@ -7821,20 +7822,20 @@ int main(int argc, char** argv) {
                     (rt.nvme_kv_next_page.load() * 4096.0) / (1024.0 * 1024.0));
     }
 
+    std::deque<std::string> chat_history;
+    const std::string system_prompt = std::string("<|im_start|>system\nReasoning effort is set to ")
+        + (enable_think ? "high" : "off") + ".<|im_end|>\n";
     auto run_query = [&](const std::string& prompt) -> int {
         std::string full;
+        const std::string user_turn = "<|im_start|>user\n" + prompt;
+        const std::string assistant_start = "<|im_end|>\n<|im_start|>assistant\n<think>"
+            + std::string(enable_think ? "" : "</think>");
         if (prefill_only) {
-            full = std::string("<|im_start|>system\nReasoning effort is set to ")
-                 + (enable_think ? "high" : "off")
-                 + ".<|im_end|>\n<|im_start|>user\n" + prompt;
+            full = system_prompt + user_turn;
         } else if (!load_state_path.empty()) {
-            full = "\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>" + (enable_think ? "" : "</think>");
+            full = "\n" + prompt + assistant_start;
         } else {
-            full = std::string("<|im_start|>system\nReasoning effort is set to ")
-                 + (enable_think ? "high" : "off")
-                 + ".<|im_end|>\n<|im_start|>user\n" + prompt
-                 + "<|im_end|>\n<|im_start|>assistant\n<think>"
-                 + (enable_think ? "" : "</think>");
+            full = system_prompt + user_turn + assistant_start;
         }
         auto ids = rt.bpe.encode(full);
         int generation_limit = max_tokens;
@@ -7843,6 +7844,22 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "Prompt leaves no room for a response within --max-ctx (%d tokens).\n", rt.max_ctx);
                 return 0;
             }
+        }
+        // Replay complete turns so the CUDA prefill uses the same chat template at each turn.
+        size_t keep_from = 0;
+        const size_t response_budget = static_cast<size_t>(std::max(1, max_tokens));
+        for (; keep_from < chat_history.size(); ++keep_from) {
+            std::string with_history = system_prompt;
+            for (size_t i = keep_from; i < chat_history.size(); ++i) {
+                with_history += chat_history[i];
+            }
+            with_history += user_turn + assistant_start;
+            auto candidate = rt.bpe.encode(with_history);
+            if (!rt.use_bh && candidate.size() + response_budget > static_cast<size_t>(rt.max_ctx)) continue;
+            ids.swap(candidate);
+            break;
+        }
+        if (chat_mode && !rt.use_bh) {
             const int remaining = rt.max_ctx - static_cast<int>(ids.size());
             // Parareal verification may temporarily write tokens beyond the generation limit.
             const int lookahead = rt.has_mtp && rt.use_mtp ? rt.parareal_k - 1 : 0;
@@ -7881,6 +7898,7 @@ int main(int argc, char** argv) {
         }
         auto tg0 = std::chrono::high_resolution_clock::now();
         std::vector<uint32_t> hist;
+        std::string reply;
         std::printf("\n");
         uint32_t nxt = rt.greedy_sample_from_gpu(rt.d_logits, rep_penalty, hist);
         int gen_n = 0;
@@ -7888,6 +7906,7 @@ int main(int argc, char** argv) {
         auto emit = [&](uint32_t tok) {
             hist.push_back(tok);
             std::string piece = rt.bpe.decode_token(tok);
+            if (chat_mode) reply += piece;
             std::fwrite(piece.data(), 1, piece.size(), stdout);
             std::fflush(stdout);
             ++gen_n;
@@ -7999,6 +8018,10 @@ int main(int argc, char** argv) {
                         rt.gp_ms[6]/g, rt.gp_ms[7]/g, rt.gp_ms[8]/g, rt.gp_ms[9]/g, rt.gp_ms[10]/g, rt.gp_ms[11]/g);
         }
         rt.save_vierbein_file();
+        if (chat_mode) {
+            chat_history.erase(chat_history.begin(), chat_history.begin() + keep_from);
+            chat_history.push_back(user_turn + assistant_start + reply + "<|im_end|>\n");
+        }
         return 0;
     };
 
@@ -8007,7 +8030,7 @@ int main(int argc, char** argv) {
         if (status != 0) return status;
     }
     if (chat_mode) {
-        std::puts("SpinorQwen4 CUDA interactive mode. Type 'exit' to quit.");
+        std::puts("SpinorQwen4 CUDA interactive mode. Type '/clear' to start over or 'exit' to quit.");
         std::string line;
         while (true) {
             std::fputs("You> ", stdout);
@@ -8015,6 +8038,10 @@ int main(int argc, char** argv) {
             if (!std::getline(std::cin, line)) break;
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (line == "exit") break;
+            if (line == "/clear") {
+                chat_history.clear();
+                continue;
+            }
             if (line.empty()) continue;
             int status = run_query(unescape(line));
             if (status != 0) return status;
