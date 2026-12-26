@@ -89,7 +89,20 @@ Read the complete step-by-step proofs in **[paper/SPINORMIND_PAPER.md](paper/SPI
 
 ## Quick Start
 
-### 1. Build All 3 Bare-Metal Engines in One Command (Windows MSVC 2022 + CUDA 12.8)
+### 1. Build the Engines
+
+On Linux x86-64, use GCC with OpenMP support and the CUDA Toolkit for the optional GPU engine. Binaries are written to `bin/`.
+
+```bash
+./engine/build.sh                   # CPU AVX-512 VNNI, CUDA sm_89, and V5 emulator
+./engine/build.sh --cpu-only        # CPU engine and V5 emulator
+./engine/build.sh --cpu-only --avx2 # Use AVX2 for the CPU engine
+```
+
+Use `--cuda-arch sm_NN` to target a different NVIDIA GPU. Set `CXX` or `NVCC` to select alternate compiler executables.
+
+On Windows, use MSVC 2022 and CUDA 12.8.
+
 ```powershell
 .\engine\build.ps1                # Builds CPU V6.3 AVX-512-VNNI + CUDA V6.3 sm_89 + V5 Physical Emulator into .\bin\
 .\engine\build.ps1 -CpuOnly       # CPU-only AVX-512-VNNI build (no NVIDIA GPU required)
@@ -132,6 +145,22 @@ python engine/convert_qwen4_e8.py --sq4x models/spinor_qwen4_35b.sq4x --vierbein
   --nvme-kv kv.bin --nvme-kv-gb 4.0 --nvme-mp mp.bin --nvme-mp-gb 1.5 `
   --prompt-file repo_100k.txt
 ```
+
+**CUDA interactive mode**
+
+```bash
+./bin/spinor_qwen4_gpu --chat --model models/spinor_qwen4_35b.sq4x --bpe models/qwen4.qbpe \
+  --e8-moe models/spinor_qwen4_35b_e8.sq4e --max-tokens 256
+```
+
+On Windows, use `bin\spinor_qwen4_gpu.exe` with the same options. The engine
+loads the model once and uses earlier turns when responding. Type `/clear` to
+start a new conversation, or `exit` to quit. `--interactive` is an alias for `--chat`.
+Use `--prompt` or `--prompt-file` to submit an initial query on startup.
+Interactive mode defaults to a 1,024-token dense context and a 64-token
+prefill chunk to reduce VRAM use. Override these with `--max-ctx` and `--chunk`.
+With dense context, the engine drops the oldest complete turns as needed to
+make room for the next reply.
 
 ---
 

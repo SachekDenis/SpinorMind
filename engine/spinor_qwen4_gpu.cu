@@ -28,6 +28,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <deque>
 #include <random>
 #include <string>
 #include <unordered_map>
@@ -45,6 +46,9 @@
 #include <windows.h>
 #include <shellapi.h>
 #pragma comment(lib, "shell32.lib")
+#else
+#include "posix_read.h"
+#include <sys/mman.h>
 #endif
 
 #define CUDA_CHECK(call) do { \
@@ -4387,11 +4391,14 @@ public:
     HANDLE gguf_h = INVALID_HANDLE_VALUE;
     HANDLE nvme_kv_h = INVALID_HANDLE_VALUE;
     HANDLE nvme_kv_map = nullptr;
-    uint8_t* nvme_kv_view = nullptr;
     HANDLE nvme_mp_h = INVALID_HANDLE_VALUE;
     HANDLE nvme_mp_map = nullptr;
-    uint8_t* nvme_mp_view = nullptr;
+#else
+    int gguf_fd = -1;
+    size_t nvme_mp_map_bytes = 0;
 #endif
+    uint8_t* nvme_kv_view = nullptr;
+    uint8_t* nvme_mp_view = nullptr;
     std::atomic<uint64_t> nvme_kv_next_page{0};
     uint64_t nvme_kv_max_pages = 0;
     std::atomic<uint64_t> nvme_mp_next_leaf{0};
@@ -4569,6 +4576,10 @@ public:
         if (nvme_kv_map)  { CloseHandle(nvme_kv_map); nvme_kv_map = nullptr; }
         if (nvme_kv_h != INVALID_HANDLE_VALUE) { CloseHandle(nvme_kv_h); nvme_kv_h = INVALID_HANDLE_VALUE; }
         if (gguf_h != INVALID_HANDLE_VALUE) { CloseHandle(gguf_h); gguf_h = INVALID_HANDLE_VALUE; }
+#else
+        if (gguf_fd >= 0) { close(gguf_fd); gguf_fd = -1; }
+        if (nvme_mp_view) { munmap(nvme_mp_view, nvme_mp_map_bytes); nvme_mp_view = nullptr; }
+        if (nvme_kv_view) { munmap(nvme_kv_view, nvme_kv_max_pages * 4096ull); nvme_kv_view = nullptr; }
 #endif
         if (cublas) { cublasDestroy(cublas); cublas = nullptr; }
         for (int i = 0; i < 2; ++i) {
@@ -4623,10 +4634,30 @@ public:
         if (tier1_pinned && !h_tier1_ram.empty()) { cudaHostUnregister(h_tier1_ram.data()); tier1_pinned = false; }
     }
 
+#ifndef _WIN32
+    static uint8_t* map_nvme_file(const std::string& path, uint64_t size) {
+        int fd = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+        if (fd < 0) {
+            std::fprintf(stderr, "Failed to open %s: %s\n", path.c_str(), std::strerror(errno));
+            return nullptr;
+        }
+        void* mapping = MAP_FAILED;
+        if (ftruncate(fd, static_cast<off_t>(size)) == 0)
+            mapping = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        const int mapping_error = errno;
+        close(fd);
+        if (mapping == MAP_FAILED) {
+            std::fprintf(stderr, "Failed to map %s: %s\n", path.c_str(), std::strerror(mapping_error));
+            return nullptr;
+        }
+        return static_cast<uint8_t*>(mapping);
+    }
+#endif
+
     bool open_nvme_kv(const std::string& path, double max_gb) {
-#ifdef _WIN32
         uint64_t sz = (uint64_t)(max_gb * 1024.0 * 1024.0 * 1024.0);
         sz = (sz + 4095ull) & ~4095ull;
+#ifdef _WIN32
         nvme_kv_h = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                 nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_RANDOM_ACCESS, nullptr);
         if (nvme_kv_h == INVALID_HANDLE_VALUE) { std::fprintf(stderr, "Failed to open NVMe-KV %s\n", path.c_str()); return false; }
@@ -4637,19 +4668,20 @@ public:
         if (!nvme_kv_map) { std::fprintf(stderr, "Failed to map NVMe-KV %s\n", path.c_str()); return false; }
         nvme_kv_view = (uint8_t*)MapViewOfFile(nvme_kv_map, FILE_MAP_ALL_ACCESS, 0, 0, 0);
         if (!nvme_kv_view) { std::fprintf(stderr, "Failed to view NVMe-KV %s\n", path.c_str()); return false; }
+#else
+        nvme_kv_view = map_nvme_file(path, sz);
+        if (!nvme_kv_view) return false;
+#endif
         nvme_kv_max_pages = sz / 4096ull;
         use_bh = true;
         std::printf("[GPU NVMe-KV] Direct-Mapped 4KB Page Store: %s (%.1f GB cap, 0 VRAM / 0 RAM!)\n", path.c_str(), max_gb);
         return true;
-#else
-        return false;
-#endif
     }
 
     bool open_nvme_mp(const std::string& path, double max_gb) {
-#ifdef _WIN32
         uint64_t sz = (uint64_t)(max_gb * 1024.0 * 1024.0 * 1024.0);
         sz = (sz + 4095ull) & ~4095ull;
+#ifdef _WIN32
         nvme_mp_h = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                 nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_RANDOM_ACCESS, nullptr);
         if (nvme_mp_h == INVALID_HANDLE_VALUE) { std::fprintf(stderr, "Failed to open NVMe-MP %s\n", path.c_str()); return false; }
@@ -4660,13 +4692,15 @@ public:
         if (!nvme_mp_map) { std::fprintf(stderr, "Failed to map NVMe-MP %s\n", path.c_str()); return false; }
         nvme_mp_view = (uint8_t*)MapViewOfFile(nvme_mp_map, FILE_MAP_ALL_ACCESS, 0, 0, 0);
         if (!nvme_mp_view) { std::fprintf(stderr, "Failed to view NVMe-MP %s\n", path.c_str()); return false; }
+#else
+        nvme_mp_view = map_nvme_file(path, sz);
+        if (!nvme_mp_view) return false;
+        nvme_mp_map_bytes = sz;
+#endif
         nvme_mp_max_leaves = sz / sizeof(BHLeafDisk);
         use_bh = true;
         std::printf("[GPU NVMe-MP] Direct-Mapped 640B Leaf Multipole Store: %s (%.2f GB cap, 0 RAM leaves!)\n", path.c_str(), max_gb);
         return true;
-#else
-        return false;
-#endif
     }
 
     void pread_gguf(uint64_t abs_off, void* dst, size_t n_bytes) const {
@@ -4679,6 +4713,8 @@ public:
             if (br == 0) break;
             p += br; off += br; rem -= br;
         }
+#else
+        pread_exact(gguf_fd, gguf_path.c_str(), abs_off, dst, n_bytes);
 #endif
     }
 
@@ -4745,6 +4781,12 @@ public:
         gguf_h = CreateFileA(gguf_path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_RANDOM_ACCESS, nullptr);
         if (gguf_h == INVALID_HANDLE_VALUE) { std::fprintf(stderr, "Failed to open GGUF %s\n", gguf_path.c_str()); return false; }
+#else
+        gguf_fd = open(gguf_path.c_str(), O_RDONLY | O_CLOEXEC);
+        if (gguf_fd < 0) {
+            std::fprintf(stderr, "Failed to open GGUF %s: %s\n", gguf_path.c_str(), std::strerror(errno));
+            return false;
+        }
 #endif
 
         CUDA_CHECK(cudaSetDevice(0));
@@ -5449,36 +5491,30 @@ public:
         return (hkv < (int)st.bh_mp.size()) ? (int)st.bh_mp[hkv].size() : 0;
     }
     inline const BHMultipole256& bh_get_mp_st(const LayerGPUState& st, int hkv, int b) const {
-#ifdef _WIN32
         if (nvme_mp_view && !st.bh_leaf_id[hkv].empty()) {
             uint32_t lid = st.bh_leaf_id[hkv][b];
             if ((uint64_t)lid < nvme_mp_max_leaves)
                 return reinterpret_cast<const BHLeafDisk*>(nvme_mp_view)[lid].mp;
             static const BHMultipole256 zmp{}; return zmp;
         }
-#endif
         return st.bh_mp[hkv][b];
     }
     inline const BHMeta256& bh_get_meta_st(const LayerGPUState& st, int hkv, int b) const {
-#ifdef _WIN32
         if (nvme_mp_view && !st.bh_leaf_id[hkv].empty()) {
             uint32_t lid = st.bh_leaf_id[hkv][b];
             if ((uint64_t)lid < nvme_mp_max_leaves)
                 return reinterpret_cast<const BHLeafDisk*>(nvme_mp_view)[lid].meta;
             static const BHMeta256 zmt{}; return zmt;
         }
-#endif
         return st.bh_meta[hkv][b];
     }
     inline const BHPage4K_D256* bh_get_page_st(const LayerGPUState& st, int hkv, int b) const {
-#ifdef _WIN32
         if (nvme_kv_view) {
             uint64_t off = bh_get_meta_st(st, hkv, b).nvme_off;
             if (off + 4096ull <= nvme_kv_max_pages * 4096ull)
                 return reinterpret_cast<const BHPage4K_D256*>(nvme_kv_view + off);
             static const BHPage4K_D256 zpg{}; return &zpg;
         }
-#endif
         return &st.bh_pages[hkv][b];
     }
 
@@ -5522,17 +5558,14 @@ public:
                     for (int d = 0; d < 256; ++d) { mu[d] = 0.5f * (kmax[d] + kmin[d]); rad[d] = 0.5f * (kmax[d] - kmin[d]); }
                     mp.mu_sc  = quant_vec_n_host(mu,  mp.mu_q,  256);
                     mp.rad_sc = quant_vec_n_host(rad, mp.rad_q, 256);
-#ifdef _WIN32
                     if (nvme_kv_view) {
                         uint64_t pg_id = nvme_kv_next_page.fetch_add(1, std::memory_order_relaxed);
                         meta.nvme_off = pg_id * 4096ull;
                         if (meta.nvme_off + 4096ull <= nvme_kv_max_pages * 4096ull)
                             std::memcpy(nvme_kv_view + meta.nvme_off, &pg, 4096);
                     } else
-#endif
                     { st.bh_pages[hkv].push_back(pg); }
                     int leaf_id = 0;
-#ifdef _WIN32
                     if (nvme_mp_view) {
                         uint64_t lid = nvme_mp_next_leaf.fetch_add(1, std::memory_order_relaxed);
                         if (lid < nvme_mp_max_leaves) {
@@ -5542,7 +5575,6 @@ public:
                         st.bh_leaf_id[hkv].push_back((uint32_t)lid);
                         leaf_id = (int)st.bh_leaf_id[hkv].size() - 1;
                     } else
-#endif
                     {
                         st.bh_mp[hkv].push_back(mp);
                         st.bh_meta[hkv].push_back(meta);
@@ -5850,17 +5882,14 @@ public:
                         for (int d = 0; d < 256; ++d) { mu[d] = 0.5f * (kmax[d] + kmin[d]); rad[d] = 0.5f * (kmax[d] - kmin[d]); }
                         mp.mu_sc  = quant_vec_n_host(mu,  mp.mu_q,  256);
                         mp.rad_sc = quant_vec_n_host(rad, mp.rad_q, 256);
-#ifdef _WIN32
                         if (nvme_kv_view) {
                             uint64_t pg_id = nvme_kv_next_page.fetch_add(1, std::memory_order_relaxed);
                             meta.nvme_off = pg_id * 4096ull;
                             if (meta.nvme_off + 4096ull <= nvme_kv_max_pages * 4096ull)
                                 std::memcpy(nvme_kv_view + meta.nvme_off, &pg, 4096);
                         } else
-#endif
                         { st.bh_pages[hkv].push_back(pg); }
                         int leaf_id = 0;
-#ifdef _WIN32
                         if (nvme_mp_view) {
                             uint64_t lid = nvme_mp_next_leaf.fetch_add(1, std::memory_order_relaxed);
                             if (lid < nvme_mp_max_leaves) {
@@ -5870,7 +5899,6 @@ public:
                             st.bh_leaf_id[hkv].push_back((uint32_t)lid);
                             leaf_id = (int)st.bh_leaf_id[hkv].size() - 1;
                         } else
-#endif
                         { st.bh_mp[hkv].push_back(mp); st.bh_meta[hkv].push_back(meta); leaf_id = (int)st.bh_mp[hkv].size() - 1; }
                         if (use_ivf && bh_ivf_k > 0) {
                             float v_nope[192], n2 = 0.0f;
@@ -6285,6 +6313,8 @@ public:
         moe_hits = 0; moe_misses = 0; moe_active_sum = 0; moe_calls = 0;
         if (d_e8_stats) CUDA_CHECK(cudaMemsetAsync(d_e8_stats, 0, 3 * sizeof(unsigned long long), s_comp));
         mtp_drafted = 0; mtp_accepted = 0;
+        std::fill_n(parareal_draft_at, 5, 0);
+        std::fill_n(parareal_accept_at, 5, 0);
         pf_ple = pf_hc = pf_attn = pf_router = pf_shexp = pf_dma = pf_moe = pf_lm = pf_mtp = 0.0;
         ple_hist[0] = ple_hist[1] = ple_hist[2] = ple_eos_id;
         for (size_t li = 0; li < states.size(); ++li) {
@@ -7657,6 +7687,7 @@ int main(int argc, char** argv) {
     int bh_top_kb = 64, bh_clusters = 128, uv_window = 16, yarn_orig_ctx = 262144;
     double vram_moe_gb = 10.0, nvme_kv_gb = 4.0, nvme_mp_gb = 2.5;
     float moe_top_p = 0.88f, rep_penalty = 1.05f, yarn_factor = 1.0f, bh_coh_tau = 0.65f;
+    bool chat_mode = false, chunk_explicit = false, max_ctx_explicit = false;
     bool use_ram_moe = true, use_mtp = true, use_bh = false, adaptive_bh = true, enable_think = false, debug_mode = false, profile_mode = false, gpu_profile_mode = false, use_cuda_graphs = true, use_e8_weyl_smem = false, use_stream_overlap = false, prefill_only = false, log_progress = false;
 
     for (size_t i = 1; i < args_utf8.size(); ++i) {
@@ -7666,10 +7697,17 @@ int main(int argc, char** argv) {
         else if (a == "--bpe" && i + 1 < args_utf8.size()) bpe_path = nxt();
         else if (a == "--prompt" && i + 1 < args_utf8.size()) prompt = unescape(nxt());
         else if (a == "--prompt-file" && i + 1 < args_utf8.size()) prompt_file = nxt();
+        else if (a == "--chat" || a == "--interactive") chat_mode = true;
         else if (a == "--max-tokens" && i + 1 < args_utf8.size()) max_tokens = std::atoi(nxt().c_str());
         else if (a == "--threads" && i + 1 < args_utf8.size()) threads = std::atoi(nxt().c_str());
-        else if (a == "--chunk" && i + 1 < args_utf8.size()) chunk = std::atoi(nxt().c_str());
-        else if (a == "--max-ctx" && i + 1 < args_utf8.size()) max_ctx = std::atoi(nxt().c_str());
+        else if (a == "--chunk" && i + 1 < args_utf8.size()) {
+            chunk = std::atoi(nxt().c_str());
+            chunk_explicit = true;
+        }
+        else if (a == "--max-ctx" && i + 1 < args_utf8.size()) {
+            max_ctx = std::atoi(nxt().c_str());
+            max_ctx_explicit = true;
+        }
         else if (a == "--vram-moe-gb" && i + 1 < args_utf8.size()) vram_moe_gb = std::atof(nxt().c_str());
         else if (a == "--moe-top-p" && i + 1 < args_utf8.size()) moe_top_p = (float)std::atof(nxt().c_str());
         else if (a == "--rep-penalty" && i + 1 < args_utf8.size()) rep_penalty = (float)std::atof(nxt().c_str());
@@ -7702,6 +7740,14 @@ int main(int argc, char** argv) {
         else if (a == "--e8-weyl-smem") use_e8_weyl_smem = true;
         else if (a == "--no-overlap") use_stream_overlap = false;
         else if (a == "--stream-overlap") use_stream_overlap = true;
+    }
+    if (chat_mode && (debug_mode || prefill_only || !save_state_path.empty() || !load_state_path.empty())) {
+        std::fprintf(stderr, "Interactive mode cannot be combined with --debug, --prefill-only, --save-state, or --load-state.\n");
+        return 1;
+    }
+    if (chat_mode) {
+        if (!chunk_explicit) chunk = 64;
+        if (!max_ctx_explicit) max_ctx = 1024;
     }
     if (!prompt_file.empty()) {
         std::ifstream pf(prompt_file, std::ios::binary);
@@ -7776,23 +7822,50 @@ int main(int argc, char** argv) {
                     (rt.nvme_kv_next_page.load() * 4096.0) / (1024.0 * 1024.0));
     }
 
-    if (!prompt.empty()) {
-        if (load_state_path.empty()) rt.reset_state();
+    std::deque<std::string> chat_history;
+    const std::string system_prompt = std::string("<|im_start|>system\nReasoning effort is set to ")
+        + (enable_think ? "high" : "off") + ".<|im_end|>\n";
+    auto run_query = [&](const std::string& prompt) -> int {
         std::string full;
+        const std::string user_turn = "<|im_start|>user\n" + prompt;
+        const std::string assistant_start = "<|im_end|>\n<|im_start|>assistant\n<think>"
+            + std::string(enable_think ? "" : "</think>");
         if (prefill_only) {
-            full = std::string("<|im_start|>system\nReasoning effort is set to ")
-                 + (enable_think ? "high" : "off")
-                 + ".<|im_end|>\n<|im_start|>user\n" + prompt;
+            full = system_prompt + user_turn;
         } else if (!load_state_path.empty()) {
-            full = "\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n<think>" + (enable_think ? "" : "</think>");
+            full = "\n" + prompt + assistant_start;
         } else {
-            full = std::string("<|im_start|>system\nReasoning effort is set to ")
-                 + (enable_think ? "high" : "off")
-                 + ".<|im_end|>\n<|im_start|>user\n" + prompt
-                 + "<|im_end|>\n<|im_start|>assistant\n<think>"
-                 + (enable_think ? "" : "</think>");
+            full = system_prompt + user_turn + assistant_start;
         }
         auto ids = rt.bpe.encode(full);
+        int generation_limit = max_tokens;
+        if (chat_mode && !rt.use_bh) {
+            if (rt.max_ctx <= 0 || ids.size() >= static_cast<size_t>(rt.max_ctx)) {
+                std::fprintf(stderr, "Prompt leaves no room for a response within --max-ctx (%d tokens).\n", rt.max_ctx);
+                return 0;
+            }
+        }
+        // Replay complete turns so the CUDA prefill uses the same chat template at each turn.
+        size_t keep_from = 0;
+        const size_t response_budget = static_cast<size_t>(std::max(1, max_tokens));
+        for (; keep_from < chat_history.size(); ++keep_from) {
+            std::string with_history = system_prompt;
+            for (size_t i = keep_from; i < chat_history.size(); ++i) {
+                with_history += chat_history[i];
+            }
+            with_history += user_turn + assistant_start;
+            auto candidate = rt.bpe.encode(with_history);
+            if (!rt.use_bh && candidate.size() + response_budget > static_cast<size_t>(rt.max_ctx)) continue;
+            ids.swap(candidate);
+            break;
+        }
+        if (chat_mode && !rt.use_bh) {
+            const int remaining = rt.max_ctx - static_cast<int>(ids.size());
+            // Parareal verification may temporarily write tokens beyond the generation limit.
+            const int lookahead = rt.has_mtp && rt.use_mtp ? rt.parareal_k - 1 : 0;
+            generation_limit = std::min(max_tokens, std::max(1, remaining - lookahead));
+        }
+        if (load_state_path.empty()) rt.reset_state();
         auto tp0 = std::chrono::high_resolution_clock::now();
         rt.prefill_tokens(ids, !prefill_only, log_progress);
         double pref_s = std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - tp0).count();
@@ -7825,6 +7898,7 @@ int main(int argc, char** argv) {
         }
         auto tg0 = std::chrono::high_resolution_clock::now();
         std::vector<uint32_t> hist;
+        std::string reply;
         std::printf("\n");
         uint32_t nxt = rt.greedy_sample_from_gpu(rt.d_logits, rep_penalty, hist);
         int gen_n = 0;
@@ -7832,15 +7906,16 @@ int main(int argc, char** argv) {
         auto emit = [&](uint32_t tok) {
             hist.push_back(tok);
             std::string piece = rt.bpe.decode_token(tok);
+            if (chat_mode) reply += piece;
             std::fwrite(piece.data(), 1, piece.size(), stdout);
             std::fflush(stdout);
             ++gen_n;
         };
 
         if (rt.has_mtp && rt.use_mtp && rt.parareal_k == 1) {
-            while (gen_n < max_tokens && !is_eos(nxt)) {
+            while (gen_n < generation_limit && !is_eos(nxt)) {
                 emit(nxt);
-                if (gen_n >= max_tokens) break;
+                if (gen_n >= generation_limit) break;
                 // 1. Draft 1 token with Native blk.40 MTP (~0.8 ms!)
                 auto td0 = std::chrono::high_resolution_clock::now();
                 uint32_t draft = rt.mtp_draft_step_gpu(rt.d_H_last_trunk, nxt, rt.mtp_pos, rep_penalty, hist);
@@ -7852,7 +7927,7 @@ int main(int argc, char** argv) {
                 rt.forward_chunk(pair, 2, true, true);
                 uint32_t v0 = 0, v1 = 0;
                 rt.greedy_sample_b2_from_gpu(rt.d_logits, rt.d_logits1, rep_penalty, hist, draft, v0, v1);
-                if (v0 == draft && !is_eos(draft) && gen_n < max_tokens) {
+                if (v0 == draft && !is_eos(draft) && gen_n < generation_limit) {
                     ++rt.mtp_accepted;
                     emit(draft);
                     rt.finish_spec_b2(true, nxt, draft);
@@ -7865,9 +7940,9 @@ int main(int argc, char** argv) {
         } else if (rt.has_mtp && rt.use_mtp && rt.parareal_k >= 2) {
             const int K = rt.parareal_k;
             const int B = K + 1;
-            while (gen_n < max_tokens && !is_eos(nxt)) {
+            while (gen_n < generation_limit && !is_eos(nxt)) {
                 emit(nxt);
-                if (gen_n >= max_tokens) break;
+                if (gen_n >= generation_limit) break;
                 // 1. Parareal Coarse Propagator G: self-roll blk.40 recursively for K draft steps!
                 uint32_t toks[PARAREAL_MAX_B];
                 toks[0] = nxt;
@@ -7888,7 +7963,7 @@ int main(int argc, char** argv) {
                 rt.forward_chunk(toks, B, true, true);
                 int a = 0;
                 uint32_t v_next = rt.greedy_sample_from_gpu(rt.d_logits, rep_penalty, hist);
-                while (a < K && v_next == toks[a + 1] && !is_eos(toks[a + 1]) && gen_n < max_tokens) {
+                while (a < K && v_next == toks[a + 1] && !is_eos(toks[a + 1]) && gen_n < generation_limit) {
                     ++rt.mtp_accepted;
                     ++rt.parareal_accept_at[a];
                     emit(toks[a + 1]);
@@ -7899,9 +7974,9 @@ int main(int argc, char** argv) {
                 nxt = v_next;
             }
         } else {
-            while (gen_n < max_tokens && !is_eos(nxt)) {
+            while (gen_n < generation_limit && !is_eos(nxt)) {
                 emit(nxt);
-                if (gen_n >= max_tokens) break;
+                if (gen_n >= generation_limit) break;
                 rt.forward_chunk(&nxt, 1, true, false);
                 nxt = rt.greedy_sample_from_gpu(rt.d_logits, rep_penalty, hist);
             }
@@ -7943,6 +8018,34 @@ int main(int argc, char** argv) {
                         rt.gp_ms[6]/g, rt.gp_ms[7]/g, rt.gp_ms[8]/g, rt.gp_ms[9]/g, rt.gp_ms[10]/g, rt.gp_ms[11]/g);
         }
         rt.save_vierbein_file();
+        if (chat_mode) {
+            chat_history.erase(chat_history.begin(), chat_history.begin() + keep_from);
+            chat_history.push_back(user_turn + assistant_start + reply + "<|im_end|>\n");
+        }
+        return 0;
+    };
+
+    if (!prompt.empty()) {
+        int status = run_query(prompt);
+        if (status != 0) return status;
+    }
+    if (chat_mode) {
+        std::puts("SpinorQwen4 CUDA interactive mode. Type '/clear' to start over or 'exit' to quit.");
+        std::string line;
+        while (true) {
+            std::fputs("You> ", stdout);
+            std::fflush(stdout);
+            if (!std::getline(std::cin, line)) break;
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (line == "exit") break;
+            if (line == "/clear") {
+                chat_history.clear();
+                continue;
+            }
+            if (line.empty()) continue;
+            int status = run_query(unescape(line));
+            if (status != 0) return status;
+        }
     }
     return 0;
 }
