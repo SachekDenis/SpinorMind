@@ -146,6 +146,20 @@ python engine/convert_qwen4_e8.py --sq4x models/spinor_qwen4_35b.sq4x --vierbein
   --prompt-file repo_100k.txt
 ```
 
+**CUDA interactive mode**
+
+```bash
+./bin/spinor_qwen4_gpu --chat --model models/spinor_qwen4_35b.sq4x --bpe models/qwen4.qbpe \
+  --e8-moe models/spinor_qwen4_35b_e8.sq4e --max-tokens 256
+```
+
+On Windows, use `bin\spinor_qwen4_gpu.exe` with the same options. The engine
+loads the model once and streams an independent response to each line. Type
+`exit` or close stdin to quit. `--interactive` is an alias for `--chat`.
+Use `--prompt` or `--prompt-file` to submit an initial query on startup.
+Interactive mode defaults to a 1,024-token dense context and a 64-token
+prefill chunk to reduce VRAM use. Override these with `--max-ctx` and `--chunk`.
+
 ---
 
 ## Acknowledgments & Intellectual Lineage

@@ -6312,6 +6312,8 @@ public:
         moe_hits = 0; moe_misses = 0; moe_active_sum = 0; moe_calls = 0;
         if (d_e8_stats) CUDA_CHECK(cudaMemsetAsync(d_e8_stats, 0, 3 * sizeof(unsigned long long), s_comp));
         mtp_drafted = 0; mtp_accepted = 0;
+        std::fill_n(parareal_draft_at, 5, 0);
+        std::fill_n(parareal_accept_at, 5, 0);
         pf_ple = pf_hc = pf_attn = pf_router = pf_shexp = pf_dma = pf_moe = pf_lm = pf_mtp = 0.0;
         ple_hist[0] = ple_hist[1] = ple_hist[2] = ple_eos_id;
         for (size_t li = 0; li < states.size(); ++li) {
@@ -7684,6 +7686,7 @@ int main(int argc, char** argv) {
     int bh_top_kb = 64, bh_clusters = 128, uv_window = 16, yarn_orig_ctx = 262144;
     double vram_moe_gb = 10.0, nvme_kv_gb = 4.0, nvme_mp_gb = 2.5;
     float moe_top_p = 0.88f, rep_penalty = 1.05f, yarn_factor = 1.0f, bh_coh_tau = 0.65f;
+    bool chat_mode = false, chunk_explicit = false, max_ctx_explicit = false;
     bool use_ram_moe = true, use_mtp = true, use_bh = false, adaptive_bh = true, enable_think = false, debug_mode = false, profile_mode = false, gpu_profile_mode = false, use_cuda_graphs = true, use_e8_weyl_smem = false, use_stream_overlap = false, prefill_only = false, log_progress = false;
 
     for (size_t i = 1; i < args_utf8.size(); ++i) {
@@ -7693,10 +7696,17 @@ int main(int argc, char** argv) {
         else if (a == "--bpe" && i + 1 < args_utf8.size()) bpe_path = nxt();
         else if (a == "--prompt" && i + 1 < args_utf8.size()) prompt = unescape(nxt());
         else if (a == "--prompt-file" && i + 1 < args_utf8.size()) prompt_file = nxt();
+        else if (a == "--chat" || a == "--interactive") chat_mode = true;
         else if (a == "--max-tokens" && i + 1 < args_utf8.size()) max_tokens = std::atoi(nxt().c_str());
         else if (a == "--threads" && i + 1 < args_utf8.size()) threads = std::atoi(nxt().c_str());
-        else if (a == "--chunk" && i + 1 < args_utf8.size()) chunk = std::atoi(nxt().c_str());
-        else if (a == "--max-ctx" && i + 1 < args_utf8.size()) max_ctx = std::atoi(nxt().c_str());
+        else if (a == "--chunk" && i + 1 < args_utf8.size()) {
+            chunk = std::atoi(nxt().c_str());
+            chunk_explicit = true;
+        }
+        else if (a == "--max-ctx" && i + 1 < args_utf8.size()) {
+            max_ctx = std::atoi(nxt().c_str());
+            max_ctx_explicit = true;
+        }
         else if (a == "--vram-moe-gb" && i + 1 < args_utf8.size()) vram_moe_gb = std::atof(nxt().c_str());
         else if (a == "--moe-top-p" && i + 1 < args_utf8.size()) moe_top_p = (float)std::atof(nxt().c_str());
         else if (a == "--rep-penalty" && i + 1 < args_utf8.size()) rep_penalty = (float)std::atof(nxt().c_str());
@@ -7729,6 +7739,14 @@ int main(int argc, char** argv) {
         else if (a == "--e8-weyl-smem") use_e8_weyl_smem = true;
         else if (a == "--no-overlap") use_stream_overlap = false;
         else if (a == "--stream-overlap") use_stream_overlap = true;
+    }
+    if (chat_mode && (debug_mode || prefill_only || !save_state_path.empty() || !load_state_path.empty())) {
+        std::fprintf(stderr, "Interactive mode cannot be combined with --debug, --prefill-only, --save-state, or --load-state.\n");
+        return 1;
+    }
+    if (chat_mode) {
+        if (!chunk_explicit) chunk = 64;
+        if (!max_ctx_explicit) max_ctx = 1024;
     }
     if (!prompt_file.empty()) {
         std::ifstream pf(prompt_file, std::ios::binary);
@@ -7803,8 +7821,7 @@ int main(int argc, char** argv) {
                     (rt.nvme_kv_next_page.load() * 4096.0) / (1024.0 * 1024.0));
     }
 
-    if (!prompt.empty()) {
-        if (load_state_path.empty()) rt.reset_state();
+    auto run_query = [&](const std::string& prompt) -> int {
         std::string full;
         if (prefill_only) {
             full = std::string("<|im_start|>system\nReasoning effort is set to ")
@@ -7820,6 +7837,18 @@ int main(int argc, char** argv) {
                  + (enable_think ? "" : "</think>");
         }
         auto ids = rt.bpe.encode(full);
+        int generation_limit = max_tokens;
+        if (chat_mode && !rt.use_bh) {
+            if (rt.max_ctx <= 0 || ids.size() >= static_cast<size_t>(rt.max_ctx)) {
+                std::fprintf(stderr, "Prompt leaves no room for a response within --max-ctx (%d tokens).\n", rt.max_ctx);
+                return 0;
+            }
+            const int remaining = rt.max_ctx - static_cast<int>(ids.size());
+            // Parareal verification may temporarily write tokens beyond the generation limit.
+            const int lookahead = rt.has_mtp && rt.use_mtp ? rt.parareal_k - 1 : 0;
+            generation_limit = std::min(max_tokens, std::max(1, remaining - lookahead));
+        }
+        if (load_state_path.empty()) rt.reset_state();
         auto tp0 = std::chrono::high_resolution_clock::now();
         rt.prefill_tokens(ids, !prefill_only, log_progress);
         double pref_s = std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - tp0).count();
@@ -7865,9 +7894,9 @@ int main(int argc, char** argv) {
         };
 
         if (rt.has_mtp && rt.use_mtp && rt.parareal_k == 1) {
-            while (gen_n < max_tokens && !is_eos(nxt)) {
+            while (gen_n < generation_limit && !is_eos(nxt)) {
                 emit(nxt);
-                if (gen_n >= max_tokens) break;
+                if (gen_n >= generation_limit) break;
                 // 1. Draft 1 token with Native blk.40 MTP (~0.8 ms!)
                 auto td0 = std::chrono::high_resolution_clock::now();
                 uint32_t draft = rt.mtp_draft_step_gpu(rt.d_H_last_trunk, nxt, rt.mtp_pos, rep_penalty, hist);
@@ -7879,7 +7908,7 @@ int main(int argc, char** argv) {
                 rt.forward_chunk(pair, 2, true, true);
                 uint32_t v0 = 0, v1 = 0;
                 rt.greedy_sample_b2_from_gpu(rt.d_logits, rt.d_logits1, rep_penalty, hist, draft, v0, v1);
-                if (v0 == draft && !is_eos(draft) && gen_n < max_tokens) {
+                if (v0 == draft && !is_eos(draft) && gen_n < generation_limit) {
                     ++rt.mtp_accepted;
                     emit(draft);
                     rt.finish_spec_b2(true, nxt, draft);
@@ -7892,9 +7921,9 @@ int main(int argc, char** argv) {
         } else if (rt.has_mtp && rt.use_mtp && rt.parareal_k >= 2) {
             const int K = rt.parareal_k;
             const int B = K + 1;
-            while (gen_n < max_tokens && !is_eos(nxt)) {
+            while (gen_n < generation_limit && !is_eos(nxt)) {
                 emit(nxt);
-                if (gen_n >= max_tokens) break;
+                if (gen_n >= generation_limit) break;
                 // 1. Parareal Coarse Propagator G: self-roll blk.40 recursively for K draft steps!
                 uint32_t toks[PARAREAL_MAX_B];
                 toks[0] = nxt;
@@ -7915,7 +7944,7 @@ int main(int argc, char** argv) {
                 rt.forward_chunk(toks, B, true, true);
                 int a = 0;
                 uint32_t v_next = rt.greedy_sample_from_gpu(rt.d_logits, rep_penalty, hist);
-                while (a < K && v_next == toks[a + 1] && !is_eos(toks[a + 1]) && gen_n < max_tokens) {
+                while (a < K && v_next == toks[a + 1] && !is_eos(toks[a + 1]) && gen_n < generation_limit) {
                     ++rt.mtp_accepted;
                     ++rt.parareal_accept_at[a];
                     emit(toks[a + 1]);
@@ -7926,9 +7955,9 @@ int main(int argc, char** argv) {
                 nxt = v_next;
             }
         } else {
-            while (gen_n < max_tokens && !is_eos(nxt)) {
+            while (gen_n < generation_limit && !is_eos(nxt)) {
                 emit(nxt);
-                if (gen_n >= max_tokens) break;
+                if (gen_n >= generation_limit) break;
                 rt.forward_chunk(&nxt, 1, true, false);
                 nxt = rt.greedy_sample_from_gpu(rt.d_logits, rep_penalty, hist);
             }
@@ -7970,6 +7999,26 @@ int main(int argc, char** argv) {
                         rt.gp_ms[6]/g, rt.gp_ms[7]/g, rt.gp_ms[8]/g, rt.gp_ms[9]/g, rt.gp_ms[10]/g, rt.gp_ms[11]/g);
         }
         rt.save_vierbein_file();
+        return 0;
+    };
+
+    if (!prompt.empty()) {
+        int status = run_query(prompt);
+        if (status != 0) return status;
+    }
+    if (chat_mode) {
+        std::puts("SpinorQwen4 CUDA interactive mode. Type 'exit' to quit.");
+        std::string line;
+        while (true) {
+            std::fputs("You> ", stdout);
+            std::fflush(stdout);
+            if (!std::getline(std::cin, line)) break;
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (line == "exit") break;
+            if (line.empty()) continue;
+            int status = run_query(unescape(line));
+            if (status != 0) return status;
+        }
     }
     return 0;
 }
