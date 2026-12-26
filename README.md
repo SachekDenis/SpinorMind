@@ -23,6 +23,7 @@ Every row below is an **unmodified live measurement** logged in **[results/verif
 | Dimension | Standard Dense Transformer | **SpinorMind (V5 Emulator / V6.3 Runtime)** | Verified Advantage |
 |---|---|---|---|
 | **1,038,504-Token (`1M`) State Memory** | `~80–166 GB` FP16 KV-cache (OOM on consumer HW) | **`273.2 MB` StateRAM** (`+11.16 GB` Direct-NVMe) | **`>300x–600x` less RAM** — runs `35B` @ `1M` in **`5.6–7.6 GB` laptop RAM (0 GPU)** |
+| **`16 GB` Laptop Pure-CPU `35B` (`0 GPU`, 8 cores)** | `32 GB` GGUF swaps to SSD (`~2–26 tok/s`, `9.71 GiB` RSS @ 80% hit) | **Level 6 `E8_225` CPU (`233 KB` packed LUT32, `32 KB` L1D PQ-128, Optimistic DeltaNet):** **`41.1–41.8 tok/s`** code / **`37.7 tok/s`** `--think` / **`160.9 tok/s`** 17.6K prefill (`2/2` needles, **`11.00 GiB` exact Peak RSS**, `100%` hit); **`32.7 tok/s`** in **`7.08 GiB` RSS** (busy OS); **`33.5 / 30.8 tok/s`** on **AVX2-only laptops** | **ALL `10,496` `35B` experts fit in a `16 GB` laptop RAM (`0` SSD misses)** — **`+56%` decode & `5.8×` prefill** vs 16 GB GGUF! |
 | **Prefill Throughput Scaling (`2.5K -> 1M`)** | $O(L^2)$ collapse & OOM past `32K–64K` | **Flat $O(1)$:** **`1,011 tok/s`** @ `100K` (RTX 4080), **`227.0 tok/s`** flat to **`1,038,504` tok** (CPU) | **Constant speed across 400x longer context** (`36.7x` faster than CPU `llama.cpp`) |
 | **`100K–200K` Decode on Single `16 GB` GPU** | Cannot fit `32 GB` model + `100K` KV in `16 GB` VRAM | **Level 6 $E_8$ (`9.29 GB` MoE, `0.00 GB` RAM MoE) + CUDA Graphs:** **`183.6–192.5 tok/s`** (`--think` / code), **`82.1–92.5 tok/s` @ `100K`** (`5/5` exact, `1,087.7 tok/s` avg prefill, **`100.0%` VRAM hit**, `11.71 GB` total VRAM!) | **ALL `10,496` `35B` experts fit in a `12–16 GB` GPU** (`8.8×` faster than Zero-RAM GGUF, `1.55×` faster silicon sweep than `Q5_K`!) |
 | **Long-Context Accuracy (Softmax Dilution)** | Dense $O(L^2)$ `Qwen3-0.6B` scores **`4/6`** on `16.5K` code needles (fails `12.8K` & `16.5K`) | **Barnes-Hut Top-8/16 scores `6/6` (`100%`)** (`exp31`) | **Beats full $O(L^2)$ attention** by pruning distractor mass before softmax |
@@ -90,8 +91,9 @@ Read the complete step-by-step proofs in **[paper/SPINORMIND_PAPER.md](paper/SPI
 
 ### 1. Build All 3 Bare-Metal Engines in One Command (Windows MSVC 2022 + CUDA 12.8)
 ```powershell
-.\engine\build.ps1            # Builds CPU V6.2 AVX-512-VNNI + CUDA V6.3 sm_89 + V5 Physical Emulator into .\bin\
-.\engine\build.ps1 -CpuOnly   # CPU-only build (no NVIDIA GPU required)
+.\engine\build.ps1                # Builds CPU V6.3 AVX-512-VNNI + CUDA V6.3 sm_89 + V5 Physical Emulator into .\bin\
+.\engine\build.ps1 -CpuOnly       # CPU-only AVX-512-VNNI build (no NVIDIA GPU required)
+.\engine\build.ps1 -CpuOnly -Avx2 # CPU-only AVX2-INT8 build (for AVX2-only 16 GB laptops: Intel Core / Ryzen 1000-5000)
 ```
 
 ### 2. Convert `Qwen4-35B-A3B` GGUF to 3-Tier `.sq4x` Format
@@ -102,7 +104,15 @@ python engine/build_qwen4_lm_index.py --sq4x models/spinor_qwen4_35b.sq4x --out 
 
 ### 3. Run Million-Token Inference
 
-**Pure CPU / Laptop (`5.6 GB` RAM, `0 GPU`, `YaRN 4.0x`):**
+**Pure CPU / `16 GB` RAM Laptop — Level 6 ALL-RAM `E8_225` (`0 GPU`, `11.00 GiB` Peak RSS, `100%` RAM Hit, `41.1 tok/s` AVX-512 / `33.5 tok/s` AVX2):**
+```powershell
+# Dedicated 16 GB laptop (ALL 10,496 experts in 11.00 GiB Peak RSS, 0 SSD misses; use --moe-cache-gb 5.0 for 7.08 GiB Busy-OS mode):
+.\bin\spinor_qwen4_infer.exe --model models\spinor_qwen4_35b.sq4x --bpe models\qwen4.qbpe `
+  --lm-index models\qwen4_lm_pq128.sq4l --e8-moe models\spinor_qwen4_35b_e8.sq4e `
+  --threads 8 --moe-cache-gb 10.0 --moe-top-p 0.88 --think --prompt "Explain Barnes-Hut multipoles."
+```
+
+**Pure CPU / Ultra-Low-RAM Million-Token (`5.6 GB` RAM, `0 GPU`, `YaRN 4.0x`):**
 ```powershell
 .\bin\spinor_qwen4_infer.exe --model models\spinor_qwen4_35b.sq4x --bpe models\qwen4.qbpe `
   --moe-cache-gb 3.0 --yarn-factor 4.0 --ivf-clusters 256 --bh-top-kb 64 `

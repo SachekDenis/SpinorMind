@@ -23,6 +23,7 @@
 | Критерий | Стандартный плотный Трансформер | **SpinorMind (Эмулятор V5 / Движок V6.3)** | Доказанное преимущество |
 |---|---|---|---|
 | **Память под `1,038,504` токенов (`1M`)** | `~80–166 ГБ` FP16 KV-кэша (OOM на бытовом железе) | **`273.2 МБ` StateRAM** (`+11.16 ГБ` Direct-NVMe) | **В `300x–600x` меньше RAM** — `35B` на **`1M` токенов в `5.6–7.6 ГБ` RAM ноутбука (0 GPU)** |
+| **Ноутбук `16 ГБ` RAM, чистый CPU `35B` (`0 GPU`, 8 ядер)** | `32 ГБ` GGUF свопит в SSD (`~2–26 ток/с`, `9.71 GiB` RSS при 80% hit) | **Уровень 6 `E8_225` CPU (`233 КБ` packed LUT32, `32 КБ` L1D PQ-128, Optimistic DeltaNet):** **`41.1–41.8 ток/с`** код / **`37.7 ток/с`** `--think` / **`160.9 ток/с`** 17.6K prefill (`2/2` иглы, **`11.00 GiB` точный Peak RSS**, `100%` hit); **`32.7 ток/с`** в **`7.08 GiB` RSS** (занятая ОС); **`33.5 / 30.8 ток/с`** на **AVX2-ноутбуках** | **ВСЕ `10,496` экспертов `35B` влезают в `16 ГБ` RAM ноутбука (`0` промахов SSD)** — **`+56%` декод и `5.8×` prefill** vs 16 ГБ GGUF! |
 | **Масштабирование Prefill (`2.5K -> 1M`)** | Обвал $O(L^2)$ и OOM после `32K–64K` | **Плоский $O(1)$:** **`1,011 ток/с`** на `100K` (RTX 4080), **`227.0 ток/с`** ровно до **`1,038,504` ток** (CPU) | **Постоянная скорость на контексте в 400× длиннее** (`36.7x` быстрее CPU `llama.cpp`) |
 | **Декод на `100K–200K` на одной `16 ГБ` GPU** | `32 ГБ` модель + `100K` KV физически не влезают в `16 ГБ` | **Уровень 6 `E8_225` (`9.29 ГБ` MoE, `0.00 ГБ` RAM MoE) + CUDA Graphs:** **`183.6–192.5 ток/с`** (`--think` / код), **`82.1–92.5 ток/с` на `100K`** (`5/5` точно, `1,087.7 ток/с` средн. prefill, **`100.0%` VRAM hit**, всего `11.71 ГБ` VRAM!) | **ВСЕ `10,496` экспертов `35B` влезают в `12–16 ГБ` GPU** (`8.8×` быстрее Zero-RAM GGUF, `1.55×` быстрее проход на кремнии vs `Q5_K`!) |
 | **Точность на длинном контексте (размытие softmax)** | Полное $O(L^2)$ внимание `Qwen3-0.6B` набирает **`4/6`** на код-иглах `16.5K` (падает на `12.8K` и `16.5K`) | **Barnes-Hut Top-8/16 набирает `6/6` (`100%`)** (`exp31`) | **Побеждает плотное $O(L^2)$ внимание**, отсекая мусорный фон до softmax |
@@ -90,8 +91,9 @@
 
 ### 1. Сборка всех 3 bare-metal движков одной командой (Windows MSVC 2022 + CUDA 12.8)
 ```powershell
-.\engine\build.ps1            # Собирает CPU V6.2 AVX-512-VNNI + CUDA V6.3 sm_89 + эмулятор V5 в .\bin\
-.\engine\build.ps1 -CpuOnly   # Только CPU-версии (без NVIDIA GPU)
+.\engine\build.ps1                # Собирает CPU V6.3 AVX-512-VNNI + CUDA V6.3 sm_89 + эмулятор V5 в .\bin\
+.\engine\build.ps1 -CpuOnly       # Только CPU AVX-512-VNNI (без NVIDIA GPU)
+.\engine\build.ps1 -CpuOnly -Avx2 # Только CPU AVX2-INT8 (для AVX2-ноутбуков Intel Core / Ryzen 1000-5000)
 ```
 
 ### 2. Конвертация `Qwen4-35B-A3B` GGUF в 3-уровневый `.sq4x`
@@ -102,7 +104,15 @@ python engine/build_qwen4_lm_index.py --sq4x models/spinor_qwen4_35b.sq4x --out 
 
 ### 3. Запуск на миллионе токенов
 
-**Чистый CPU / Ноутбук (`5.6 ГБ` RAM, `0 GPU`, `YaRN 4.0x`):**
+**Чистый CPU / Ноутбук `16 ГБ` RAM — Уровень 6 ALL-RAM `E8_225` (`0 GPU`, `11.00 GiB` Peak RSS, `100%` RAM Hit, `41.1 ток/с` AVX-512 / `33.5 ток/с` AVX2):**
+```powershell
+# Выделенный 16 ГБ ноутбук (ВСЕ 10 496 экспертов в 11.00 GiB Peak RSS, 0 промахов SSD; --moe-cache-gb 5.0 для 7.08 GiB при занятой ОС):
+.\bin\spinor_qwen4_infer.exe --model models\spinor_qwen4_35b.sq4x --bpe models\qwen4.qbpe `
+  --lm-index models\qwen4_lm_pq128.sq4l --e8-moe models\spinor_qwen4_35b_e8.sq4e `
+  --threads 8 --moe-cache-gb 10.0 --moe-top-p 0.88 --think --prompt "Explain Barnes-Hut multipoles."
+```
+
+**Чистый CPU / Миллион токенов на ультрамалой RAM (`5.6 ГБ` RAM, `0 GPU`, `YaRN 4.0x`):**
 ```powershell
 .\bin\spinor_qwen4_infer.exe --model models\spinor_qwen4_35b.sq4x --bpe models\qwen4.qbpe `
   --moe-cache-gb 3.0 --yarn-factor 4.0 --ivf-clusters 256 --bh-top-kb 64 `

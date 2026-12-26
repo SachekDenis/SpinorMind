@@ -233,6 +233,57 @@
         "one_sync_dual_argmax_and_specialized_hc_qd8_ple": 192.5
       }
     },
+    "exp40_cpu_16gb_laptop_e8_225": {
+      "target": "16 GB RAM Laptop (0 GPU, 8 CPU cores, bare-metal C++20 /openmp:llvm, Win32 GetProcessMemoryInfo Peak RSS)",
+      "e8_ddr5_microbench_8t_gb_s": {
+        "naive_lut64": 20.8,
+        "weyl_sign8_scalar": 5.1,
+        "packed_lut32_zero_spill": 49.7
+      },
+      "baseline_gguf_16gb_laptop_8t": {
+        "moe_cache_gb": 8.0,
+        "peak_rss_gib": 9.71,
+        "prompt_tok_s": 25.3,
+        "decode_tok_s": 26.8,
+        "zipf_hit_pct": 80.4
+      },
+      "avx512_all_ram_16gb_laptop_8t": {
+        "ram_weights_gb": 11.56,
+        "peak_rss_gib": 11.00,
+        "zipf_hit_pct": 100.0,
+        "code_256tok_decode_tok_s": 41.1,
+        "code_256tok_prefill_tok_s": 145.3,
+        "code_128tok_decode_tok_s": 41.8,
+        "code_128tok_16t_prefill_tok_s": 172.0,
+        "think_math_427tok_decode_tok_s": 37.7,
+        "think_math_427tok_prefill_tok_s": 163.6,
+        "think_math_mtp_pct": 92.6,
+        "think_math_peak_rss_gib": 11.01,
+        "raw_b1_no_mtp_decode_tok_s": 27.0,
+        "raw_b1_peak_rss_gib": 10.98,
+        "needle_17605tok_score": "2/2",
+        "needle_17605tok_prefill_tok_s": 160.9,
+        "needle_17605tok_decode_tok_s": 38.6,
+        "needle_17605tok_mtp_pct": 100.0,
+        "needle_17605tok_state_ram_mb": 107.4,
+        "needle_17605tok_peak_rss_gib": 11.80
+      },
+      "avx512_busy_os_5gb_cache_8t": {
+        "ram_weights_gb": 7.24,
+        "peak_rss_gib": 7.08,
+        "zipf_hit_pct": 87.8,
+        "code_256tok_decode_tok_s": 32.7,
+        "code_256tok_prefill_tok_s": 42.3
+      },
+      "avx2_only_laptop_8t": {
+        "all_ram_peak_rss_gib": 11.00,
+        "all_ram_code_256tok_decode_tok_s": 33.5,
+        "all_ram_code_256tok_prefill_tok_s": 47.9,
+        "busy_os_5gb_peak_rss_gib": 7.08,
+        "busy_os_5gb_code_256tok_decode_tok_s": 30.8,
+        "busy_os_5gb_zipf_hit_pct": 88.0
+      }
+    },
     "exp36_critically_damped_generic_h4_proof": {
       "monotonic_hamiltonian_pct_48steps": 100.0,
       "ood_k6_to_k48_acc": {"generic_cd": [60.6, 58.6], "lyapunov": [60.8, 59.7], "unconstrained": [61.3, 56.8]},

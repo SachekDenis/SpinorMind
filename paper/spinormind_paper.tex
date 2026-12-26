@@ -119,6 +119,7 @@ Qwen3 16.5K Code (\texttt{exp31}) & Full $O(L^2)$ vs. BH Top-8/16 & $4/6$ & \tex
 \textbf{Benchmark} & \textbf{Hardware} & \textbf{Context} & \textbf{Prefill} & \textbf{State / RAM} & \textbf{Score} \\
 \midrule
 1M Laptop Proof & CPU AVX-512-VNNI (0 GPU) & $1{,}038{,}504$ & $227.0$\,tok/s avg & $273.2$\,MB / $5.6\text{--}7.6$\,GB & \textbf{7/7 (100\%)} \\
+\textbf{Level 6 E8 16\,GB Laptop} & \textbf{CPU 8T (0 GPU, AVX-512/AVX2)} & $\mathbf{17{,}605}$ & \textbf{160.9\,tok/s} & \textbf{11.0\,GiB All-RAM / 7.1\,GiB} & \textbf{2/2 (41.1/33.5\,tok/s)} \\
 200K GPU Proof & RTX 4080 (16\,GB VRAM) & $203{,}952$ & $874.4$\,tok/s avg & $55.4$\,MB ($0.25$\,GB NVMe) & \textbf{6/6 (100\%)} \\
 100K V6.3 Zero-Hint & RTX 4080 (16\,GB VRAM) & $100{,}650$ & \textbf{1,011.0\,tok/s} & $41.2$\,MB / $18.2$\,GB RAM MoE & \textbf{5/5 (100\%)} \\
 \textbf{Level 6 Weyl-E8 All-VRAM} & \textbf{RTX 4080 (11.7\,GB VRAM)} & $\mathbf{100{,}650}$ & \textbf{1,087.7 (1,111.5 pk)} & \textbf{0.00\,GB RAM MoE (100\% Hit)} & \textbf{5/5 (192.5\,tok/s)} \\

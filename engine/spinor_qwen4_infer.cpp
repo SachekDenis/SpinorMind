@@ -40,7 +40,9 @@
 #define NOMINMAX
 #include <windows.h>
 #include <shellapi.h>
+#include <psapi.h>
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "psapi.lib")
 #endif
 
 static constexpr uint32_t QBPE_MAGIC = 0x51425045; // "QBPE"
@@ -81,7 +83,7 @@ static inline size_t ggml_block_bytes(uint8_t t) {
 }
 
 static inline float fp16_to_f32(uint16_t h) {
-#if defined(__F16C__) || defined(__AVX512F__)
+#if defined(__F16C__) || defined(__AVX512F__) || defined(__AVX2__)
     return _mm_cvtss_f32(_mm_cvtph_ps(_mm_cvtsi32_si128((int)h)));
 #else
     uint32_t s = (uint32_t)(h >> 15) << 31;
@@ -155,6 +157,17 @@ static inline float dot_f32_avx(const float* __restrict a, const float* __restri
     int i = 0;
     for (; i + 16 <= n; i += 16) acc = _mm512_fmadd_ps(_mm512_loadu_ps(a + i), _mm512_loadu_ps(b + i), acc);
     float s = _mm512_reduce_add_ps(acc);
+    for (; i < n; ++i) s += a[i] * b[i];
+    return s;
+#elif defined(__AVX2__)
+    __m256 acc = _mm256_setzero_ps();
+    int i = 0;
+    for (; i + 8 <= n; i += 8) acc = _mm256_fmadd_ps(_mm256_loadu_ps(a + i), _mm256_loadu_ps(b + i), acc);
+    __m128 lo = _mm256_castps256_ps128(acc), hi = _mm256_extractf128_ps(acc, 1);
+    __m128 s4 = _mm_add_ps(lo, hi);
+    __m128 sh = _mm_movehdup_ps(s4);
+    __m128 s2 = _mm_add_ps(s4, sh);
+    float s = _mm_cvtss_f32(_mm_add_ss(s2, _mm_movehl_ps(sh, s2)));
     for (; i < n; ++i) s += a[i] * b[i];
     return s;
 #else
@@ -581,6 +594,18 @@ static inline float dot_ggml_row(uint8_t type, const uint8_t* __restrict row, in
         float s = _mm512_reduce_add_ps(tot);
         for (; i < cols; ++i) s += fp16_to_f32(p[i]) * x[i];
         return s;
+#elif defined(__AVX2__)
+        const uint16_t* p = (const uint16_t*)row;
+        __m256 tot = _mm256_setzero_ps();
+        int i = 0;
+        for (; i + 8 <= cols; i += 8)
+            tot = _mm256_fmadd_ps(_mm256_cvtph_ps(_mm_loadu_si128((const __m128i*)(p + i))), _mm256_loadu_ps(x + i), tot);
+        __m128 s128 = _mm_add_ps(_mm256_castps256_ps128(tot), _mm256_extractf128_ps(tot, 1));
+        s128 = _mm_add_ps(s128, _mm_movehl_ps(s128, s128));
+        s128 = _mm_add_ss(s128, _mm_shuffle_ps(s128, s128, 1));
+        float s = _mm_cvtss_f32(s128);
+        for (; i < cols; ++i) s += fp16_to_f32(p[i]) * x[i];
+        return s;
 #endif
     }
     // General fallback (IQ4_NL): dequant into L1 stack buffer + AVX-512 FMA!
@@ -911,6 +936,128 @@ static inline float dot_ggml_row_vnni(uint8_t type, const uint8_t* __restrict ro
         }
         return tot;
     }
+#elif defined(__AVX2__)
+    auto hsum_i32_avx2 = [](__m256i v) -> int32_t {
+        __m128i s = _mm_add_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
+        s = _mm_add_epi32(s, _mm_srli_si128(s, 8));
+        s = _mm_add_epi32(s, _mm_srli_si128(s, 4));
+        return _mm_cvtsi128_si32(s);
+    };
+    const __m256i ones16 = _mm256_set1_epi16(1);
+    if (type == GT_Q8_0) {
+        int nb = cols / 32;
+        float tot = 0.0f;
+        for (int b = 0; b < nb; ++b) {
+            const uint8_t* blk = row + (size_t)b * 34;
+            if (b + 2 < nb) _mm_prefetch((const char*)(blk + 68), _MM_HINT_T0);
+            uint16_t dh; std::memcpy(&dh, blk, 2);
+            __m256i w = _mm256_loadu_si256((const __m256i*)(blk + 2));
+            __m256i xv = _mm256_loadu_si256((const __m256i*)(qx.qs32 + b * 32));
+            // Overflow-free AVX2 signed x signed: |w| in [0..127], |x|<=127 => 2*127*127 = 32258 < 32767!
+            __m256i aw = _mm256_sign_epi8(w, w);
+            __m256i sx = _mm256_sign_epi8(xv, w);
+            int32_t dot = hsum_i32_avx2(_mm256_madd_epi16(_mm256_maddubs_epi16(aw, sx), ones16));
+            tot += (fp16_to_f32(dh) * qx.d32[b]) * (float)dot;
+        }
+        return tot;
+    }
+    if (type == GT_Q4_K) {
+        int nb = cols / 256;
+        const __m256i m0f = _mm256_set1_epi8(0x0F);
+        float tot = 0.0f;
+        for (int b = 0; b < nb; ++b) {
+            const uint8_t* blk = row + (size_t)b * 144;
+            if (b + 1 < nb) _mm_prefetch((const char*)(blk + 144), _MM_HINT_T0);
+            uint16_t dh, dmh; std::memcpy(&dh, blk, 2); std::memcpy(&dmh, blk + 2, 2);
+            const uint8_t *sc = blk + 4, *q = blk + 16;
+            const int8_t* xb = qx.qs256 + b * 256;
+            const int32_t* bs = qx.bsum16 + b * 16;
+            int32_t sumi = 0, summ = 0, is = 0;
+            for (int j = 0; j < 256; j += 64) {
+                uint8_t s1, m1, s2, m2; get_scale_min_k4(is, sc, s1, m1); get_scale_min_k4(is + 1, sc, s2, m2);
+                __m256i qb = _mm256_loadu_si256((const __m256i*)q);
+                __m256i lo = _mm256_and_si256(qb, m0f);
+                __m256i hi = _mm256_and_si256(_mm256_srli_epi16(qb, 4), m0f);
+                __m256i p0 = _mm256_madd_epi16(_mm256_maddubs_epi16(lo, _mm256_loadu_si256((const __m256i*)(xb + j))), ones16);
+                __m256i p1 = _mm256_madd_epi16(_mm256_maddubs_epi16(hi, _mm256_loadu_si256((const __m256i*)(xb + j + 32))), ones16);
+                sumi += (int32_t)s1 * hsum_i32_avx2(p0) + (int32_t)s2 * hsum_i32_avx2(p1);
+                int b0 = j >> 4;
+                summ += (int32_t)m1 * (bs[b0] + bs[b0 + 1]) + (int32_t)m2 * (bs[b0 + 2] + bs[b0 + 3]);
+                q += 32; is += 2;
+            }
+            float dx = qx.d256[b];
+            tot += (fp16_to_f32(dh) * dx) * (float)sumi - (fp16_to_f32(dmh) * dx) * (float)summ;
+        }
+        return tot;
+    }
+    if (type == GT_Q5_K) {
+        int nb = cols / 256;
+        const __m256i m0f = _mm256_set1_epi8(0x0F), m16 = _mm256_set1_epi8(16);
+        float tot = 0.0f;
+        for (int b = 0; b < nb; ++b) {
+            const uint8_t* blk = row + (size_t)b * 176;
+            if (b + 1 < nb) _mm_prefetch((const char*)(blk + 176), _MM_HINT_T0);
+            uint16_t dh, dmh; std::memcpy(&dh, blk, 2); std::memcpy(&dmh, blk + 2, 2);
+            const uint8_t* sc = blk + 4;
+            __m256i qh = _mm256_loadu_si256((const __m256i*)(blk + 16));
+            const uint8_t* ql = blk + 48;
+            const int8_t* xb = qx.qs256 + b * 256;
+            const int32_t* bs = qx.bsum16 + b * 16;
+            int32_t sumi = 0, summ = 0; int is = 0; uint8_t u1 = 1, u2 = 2;
+            for (int j = 0; j < 256; j += 64) {
+                uint8_t s1, m1, s2, m2; get_scale_min_k4(is, sc, s1, m1); get_scale_min_k4(is + 1, sc, s2, m2);
+                __m256i vu1 = _mm256_set1_epi8((char)u1), vu2 = _mm256_set1_epi8((char)u2);
+                __m256i qb = _mm256_loadu_si256((const __m256i*)ql);
+                __m256i lo = _mm256_add_epi8(_mm256_and_si256(qb, m0f), _mm256_and_si256(_mm256_cmpeq_epi8(_mm256_and_si256(qh, vu1), vu1), m16));
+                __m256i hi = _mm256_add_epi8(_mm256_and_si256(_mm256_srli_epi16(qb, 4), m0f), _mm256_and_si256(_mm256_cmpeq_epi8(_mm256_and_si256(qh, vu2), vu2), m16));
+                __m256i p0 = _mm256_madd_epi16(_mm256_maddubs_epi16(lo, _mm256_loadu_si256((const __m256i*)(xb + j))), ones16);
+                __m256i p1 = _mm256_madd_epi16(_mm256_maddubs_epi16(hi, _mm256_loadu_si256((const __m256i*)(xb + j + 32))), ones16);
+                sumi += (int32_t)s1 * hsum_i32_avx2(p0) + (int32_t)s2 * hsum_i32_avx2(p1);
+                int b0 = j >> 4;
+                summ += (int32_t)m1 * (bs[b0] + bs[b0 + 1]) + (int32_t)m2 * (bs[b0 + 2] + bs[b0 + 3]);
+                ql += 32; is += 2; u1 <<= 2; u2 <<= 2;
+            }
+            float dx = qx.d256[b];
+            tot += (fp16_to_f32(dh) * dx) * (float)sumi - (fp16_to_f32(dmh) * dx) * (float)summ;
+        }
+        return tot;
+    }
+    if (type == GT_Q6_K) {
+        int nb = cols / 256;
+        const __m256i m0f = _mm256_set1_epi8(0x0F), m03 = _mm256_set1_epi8(0x03);
+        float tot = 0.0f;
+        for (int b = 0; b < nb; ++b) {
+            const uint8_t* blk = row + (size_t)b * 210;
+            if (b + 1 < nb) _mm_prefetch((const char*)(blk + 210), _MM_HINT_T0);
+            const uint8_t *ql = blk, *qh = blk + 128; const int8_t* sc = (const int8_t*)(blk + 192);
+            uint16_t dh; std::memcpy(&dh, blk + 208, 2);
+            const int8_t* xb = qx.qs256 + b * 256;
+            const int32_t* bs = qx.bsum16 + b * 16;
+            __m256i vsum = _mm256_setzero_si256(), vso = _mm256_setzero_si256();
+            for (int n = 0; n < 256; n += 128) {
+                __m256i vql0 = _mm256_loadu_si256((const __m256i*)ql), vql1 = _mm256_loadu_si256((const __m256i*)(ql + 32)), vqh = _mm256_loadu_si256((const __m256i*)qh);
+                __m256i q1 = _mm256_or_si256(_mm256_and_si256(vql0, m0f), _mm256_slli_epi16(_mm256_and_si256(vqh, m03), 4));
+                __m256i q2 = _mm256_or_si256(_mm256_and_si256(vql1, m0f), _mm256_slli_epi16(_mm256_and_si256(_mm256_srli_epi16(vqh, 2), m03), 4));
+                __m256i q3 = _mm256_or_si256(_mm256_and_si256(_mm256_srli_epi16(vql0, 4), m0f), _mm256_slli_epi16(_mm256_and_si256(_mm256_srli_epi16(vqh, 4), m03), 4));
+                __m256i q4 = _mm256_or_si256(_mm256_and_si256(_mm256_srli_epi16(vql1, 4), m0f), _mm256_slli_epi16(_mm256_and_si256(_mm256_srli_epi16(vqh, 6), m03), 4));
+                __m256i p1 = _mm256_madd_epi16(_mm256_maddubs_epi16(q1, _mm256_loadu_si256((const __m256i*)(xb + n +  0))), ones16);
+                __m256i p2 = _mm256_madd_epi16(_mm256_maddubs_epi16(q2, _mm256_loadu_si256((const __m256i*)(xb + n + 32))), ones16);
+                __m256i p3 = _mm256_madd_epi16(_mm256_maddubs_epi16(q3, _mm256_loadu_si256((const __m256i*)(xb + n + 64))), ones16);
+                __m256i p4 = _mm256_madd_epi16(_mm256_maddubs_epi16(q4, _mm256_loadu_si256((const __m256i*)(xb + n + 96))), ones16);
+                __m256i s1 = _mm256_setr_epi32(sc[0],sc[0],sc[0],sc[0], sc[1],sc[1],sc[1],sc[1]);
+                __m256i s2 = _mm256_setr_epi32(sc[2],sc[2],sc[2],sc[2], sc[3],sc[3],sc[3],sc[3]);
+                __m256i s3 = _mm256_setr_epi32(sc[4],sc[4],sc[4],sc[4], sc[5],sc[5],sc[5],sc[5]);
+                __m256i s4 = _mm256_setr_epi32(sc[6],sc[6],sc[6],sc[6], sc[7],sc[7],sc[7],sc[7]);
+                vsum = _mm256_add_epi32(vsum, _mm256_add_epi32(_mm256_add_epi32(_mm256_mullo_epi32(p1, s1), _mm256_mullo_epi32(p2, s2)),
+                                                               _mm256_add_epi32(_mm256_mullo_epi32(p3, s3), _mm256_mullo_epi32(p4, s4))));
+                __m256i vsc = _mm256_cvtepi8_epi32(_mm_loadl_epi64((const __m128i*)sc));
+                vso = _mm256_add_epi32(vso, _mm256_mullo_epi32(vsc, _mm256_loadu_si256((const __m256i*)bs)));
+                ql += 64; qh += 32; sc += 8; bs += 8;
+            }
+            tot += (fp16_to_f32(dh) * qx.d256[b]) * (float)(hsum_i32_avx2(vsum) - 32 * hsum_i32_avx2(vso));
+        }
+        return tot;
+    }
 #endif
     return dot_ggml_row(type, row, cols, x);
 }
@@ -1154,6 +1301,59 @@ static inline void dot_ggml_row2_b2_vnni(
             s11 += (fb0 * d1a) * (float)((g11[0] + g11[1]) - c1a) + (fb1 * d1b) * (float)((g11[2] + g11[3]) - c1b);
         }
         y00 = s00; y01 = s01; y10 = s10; y11 = s11; return;
+    }
+    if (type == GT_Q6_K) {
+        // Zero-spill 1-row x 2-token Q6_K VNNI (vectorized AVX2 bsum16 dot, 0 ZMM spills -> faster than 2-row!)
+        auto dot_q6k_b2_one = [&](const uint8_t* __restrict row, float& o0, float& o1) {
+            int nb = cols / 256;
+            const __m256i m0f = _mm256_set1_epi8(0x0F), m03 = _mm256_set1_epi8(0x03);
+            const __m512i zero = _mm512_setzero_si512();
+            const __m512i perm_sc = _mm512_setr_epi32(0,0,0,0, 1,1,1,1, 2,2,2,2, 3,3,3,3);
+            auto hsum256 = [](__m256i v) -> int32_t {
+                __m128i s = _mm_add_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
+                s = _mm_add_epi32(s, _mm_srli_si128(s, 8));
+                s = _mm_add_epi32(s, _mm_srli_si128(s, 4));
+                return _mm_cvtsi128_si32(s);
+            };
+            float t0 = 0.0f, t1 = 0.0f;
+            for (int b = 0; b < nb; ++b) {
+                const uint8_t* blk = row + (size_t)b * 210;
+                if (b + 1 < nb) _mm_prefetch((const char*)(blk + 210), _MM_HINT_T0);
+                const uint8_t *ql = blk, *qh = blk + 128;
+                const int8_t *sc = (const int8_t*)(blk + 192);
+                uint16_t dh; std::memcpy(&dh, blk + 208, 2);
+                float fd = fp16_to_f32(dh);
+                __m512i v0 = zero, v1 = zero;
+                __m256i so0 = _mm256_setzero_si256(), so1 = _mm256_setzero_si256();
+                for (int n = 0; n < 256; n += 128) {
+                    __m256i vql0 = _mm256_loadu_si256((const __m256i*)ql), vql1 = _mm256_loadu_si256((const __m256i*)(ql + 32)), vqh = _mm256_loadu_si256((const __m256i*)qh);
+                    __m512i w01 = _mm512_inserti64x4(_mm512_castsi256_si512(_mm256_or_si256(_mm256_and_si256(vql0, m0f), _mm256_slli_epi16(_mm256_and_si256(vqh, m03), 4))),
+                                                     _mm256_or_si256(_mm256_and_si256(vql1, m0f), _mm256_slli_epi16(_mm256_and_si256(_mm256_srli_epi16(vqh, 2), m03), 4)), 1);
+                    __m512i w23 = _mm512_inserti64x4(_mm512_castsi256_si512(_mm256_or_si256(_mm256_and_si256(_mm256_srli_epi16(vql0, 4), m0f), _mm256_slli_epi16(_mm256_and_si256(_mm256_srli_epi16(vqh, 4), m03), 4))),
+                                                     _mm256_or_si256(_mm256_and_si256(_mm256_srli_epi16(vql1, 4), m0f), _mm256_slli_epi16(_mm256_and_si256(_mm256_srli_epi16(vqh, 6), m03), 4)), 1);
+                    __m128i s8 = _mm_loadl_epi64((const __m128i*)sc);
+                    __m512i sa = _mm512_permutexvar_epi32(perm_sc, _mm512_cvtepi8_epi32(s8));
+                    __m512i sb = _mm512_permutexvar_epi32(perm_sc, _mm512_cvtepi8_epi32(_mm_srli_si128(s8, 4)));
+                    __m256i vsc = _mm256_cvtepi8_epi32(s8);
+                    int xoff = b * 256 + n, boff = b * 16 + (n >> 4);
+                    v0 = _mm512_add_epi32(v0, _mm512_add_epi32(
+                        _mm512_mullo_epi32(_mm512_dpbusd_epi32(zero, w01, _mm512_load_si512((const __m512i*)(qx0.qs256 + xoff))), sa),
+                        _mm512_mullo_epi32(_mm512_dpbusd_epi32(zero, w23, _mm512_load_si512((const __m512i*)(qx0.qs256 + xoff + 64))), sb)));
+                    v1 = _mm512_add_epi32(v1, _mm512_add_epi32(
+                        _mm512_mullo_epi32(_mm512_dpbusd_epi32(zero, w01, _mm512_load_si512((const __m512i*)(qx1.qs256 + xoff))), sa),
+                        _mm512_mullo_epi32(_mm512_dpbusd_epi32(zero, w23, _mm512_load_si512((const __m512i*)(qx1.qs256 + xoff + 64))), sb)));
+                    so0 = _mm256_add_epi32(so0, _mm256_mullo_epi32(vsc, _mm256_loadu_si256((const __m256i*)(qx0.bsum16 + boff))));
+                    so1 = _mm256_add_epi32(so1, _mm256_mullo_epi32(vsc, _mm256_loadu_si256((const __m256i*)(qx1.bsum16 + boff))));
+                    ql += 64; qh += 32; sc += 8;
+                }
+                t0 += (fd * qx0.d256[b]) * (float)(_mm512_reduce_add_epi32(v0) - 32 * hsum256(so0));
+                t1 += (fd * qx1.d256[b]) * (float)(_mm512_reduce_add_epi32(v1) - 32 * hsum256(so1));
+            }
+            o0 = t0; o1 = t1;
+        };
+        dot_q6k_b2_one(r0, y00, y01);
+        dot_q6k_b2_one(r1, y10, y11);
+        return;
     }
     if (type == GT_Q4_K) {
         int nb = cols / 256;
@@ -1492,6 +1692,138 @@ static inline void dot_ggml_row_multi_vnni(
             }
             for (int t = 0; t < B; ++t)
                 out[t] += (fd * qx[t]->d256[b]) * (float)_mm512_reduce_add_epi32(vsum[t]) - (fdm * qx[t]->d256[b]) * (float)sm[t];
+        }
+        return;
+    }
+#elif defined(__AVX2__)
+    auto hsum_i32_avx2 = [](__m256i v) -> int32_t {
+        __m128i s = _mm_add_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
+        s = _mm_add_epi32(s, _mm_srli_si128(s, 8));
+        s = _mm_add_epi32(s, _mm_srli_si128(s, 4));
+        return _mm_cvtsi128_si32(s);
+    };
+    const __m256i ones16 = _mm256_set1_epi16(1);
+    if (type == GT_Q8_0) {
+        int nb = cols / 32;
+        for (int t = 0; t < B; ++t) out[t] = 0.0f;
+        for (int b = 0; b < nb; ++b) {
+            const uint8_t* blk = row + (size_t)b * 34;
+            if (b + 2 < nb) _mm_prefetch((const char*)(blk + 68), _MM_HINT_T0);
+            uint16_t dh; std::memcpy(&dh, blk, 2); float fd = fp16_to_f32(dh);
+            __m256i w = _mm256_loadu_si256((const __m256i*)(blk + 2));
+            __m256i aw = _mm256_sign_epi8(w, w);
+            for (int t = 0; t < B; ++t) {
+                const Q8ActVec& qt = *qx[t];
+                __m256i sx = _mm256_sign_epi8(_mm256_loadu_si256((const __m256i*)(qt.qs32 + b * 32)), w);
+                out[t] += (fd * qt.d32[b]) * (float)hsum_i32_avx2(_mm256_madd_epi16(_mm256_maddubs_epi16(aw, sx), ones16));
+            }
+        }
+        return;
+    }
+    if (type == GT_Q6_K) {
+        int nb = cols / 256;
+        const __m256i m0f = _mm256_set1_epi8(0x0F), m03 = _mm256_set1_epi8(0x03);
+        for (int t = 0; t < B; ++t) out[t] = 0.0f;
+        for (int b = 0; b < nb; ++b) {
+            const uint8_t* blk = row + (size_t)b * 210;
+            if (b + 1 < nb) _mm_prefetch((const char*)(blk + 210), _MM_HINT_T0);
+            const uint8_t *ql = blk, *qh = blk + 128; const int8_t* sc = (const int8_t*)(blk + 192);
+            uint16_t dh; std::memcpy(&dh, blk + 208, 2); float fd = fp16_to_f32(dh);
+            __m256i vsum[6], vso[6];
+            for (int t = 0; t < B; ++t) { vsum[t] = _mm256_setzero_si256(); vso[t] = _mm256_setzero_si256(); }
+            for (int n = 0; n < 256; n += 128) {
+                __m256i vql0 = _mm256_loadu_si256((const __m256i*)ql), vql1 = _mm256_loadu_si256((const __m256i*)(ql + 32)), vqh = _mm256_loadu_si256((const __m256i*)qh);
+                __m256i q1 = _mm256_or_si256(_mm256_and_si256(vql0, m0f), _mm256_slli_epi16(_mm256_and_si256(vqh, m03), 4));
+                __m256i q2 = _mm256_or_si256(_mm256_and_si256(vql1, m0f), _mm256_slli_epi16(_mm256_and_si256(_mm256_srli_epi16(vqh, 2), m03), 4));
+                __m256i q3 = _mm256_or_si256(_mm256_and_si256(_mm256_srli_epi16(vql0, 4), m0f), _mm256_slli_epi16(_mm256_and_si256(_mm256_srli_epi16(vqh, 4), m03), 4));
+                __m256i q4 = _mm256_or_si256(_mm256_and_si256(_mm256_srli_epi16(vql1, 4), m0f), _mm256_slli_epi16(_mm256_and_si256(_mm256_srli_epi16(vqh, 6), m03), 4));
+                __m256i s1 = _mm256_setr_epi32(sc[0],sc[0],sc[0],sc[0], sc[1],sc[1],sc[1],sc[1]);
+                __m256i s2 = _mm256_setr_epi32(sc[2],sc[2],sc[2],sc[2], sc[3],sc[3],sc[3],sc[3]);
+                __m256i s3 = _mm256_setr_epi32(sc[4],sc[4],sc[4],sc[4], sc[5],sc[5],sc[5],sc[5]);
+                __m256i s4 = _mm256_setr_epi32(sc[6],sc[6],sc[6],sc[6], sc[7],sc[7],sc[7],sc[7]);
+                __m256i vsc = _mm256_cvtepi8_epi32(_mm_loadl_epi64((const __m128i*)sc));
+                int boff = b * 16 + (n >> 4);
+                for (int t = 0; t < B; ++t) {
+                    const Q8ActVec& qt = *qx[t]; const int8_t* xb = qt.qs256 + b * 256 + n;
+                    __m256i p1 = _mm256_madd_epi16(_mm256_maddubs_epi16(q1, _mm256_loadu_si256((const __m256i*)(xb +  0))), ones16);
+                    __m256i p2 = _mm256_madd_epi16(_mm256_maddubs_epi16(q2, _mm256_loadu_si256((const __m256i*)(xb + 32))), ones16);
+                    __m256i p3 = _mm256_madd_epi16(_mm256_maddubs_epi16(q3, _mm256_loadu_si256((const __m256i*)(xb + 64))), ones16);
+                    __m256i p4 = _mm256_madd_epi16(_mm256_maddubs_epi16(q4, _mm256_loadu_si256((const __m256i*)(xb + 96))), ones16);
+                    vsum[t] = _mm256_add_epi32(vsum[t], _mm256_add_epi32(_mm256_add_epi32(_mm256_mullo_epi32(p1, s1), _mm256_mullo_epi32(p2, s2)),
+                                                                         _mm256_add_epi32(_mm256_mullo_epi32(p3, s3), _mm256_mullo_epi32(p4, s4))));
+                    vso[t] = _mm256_add_epi32(vso[t], _mm256_mullo_epi32(vsc, _mm256_loadu_si256((const __m256i*)(qt.bsum16 + boff))));
+                }
+                ql += 64; qh += 32; sc += 8;
+            }
+            for (int t = 0; t < B; ++t)
+                out[t] += (fd * qx[t]->d256[b]) * (float)(hsum_i32_avx2(vsum[t]) - 32 * hsum_i32_avx2(vso[t]));
+        }
+        return;
+    }
+    if (type == GT_Q4_K) {
+        int nb = cols / 256;
+        const __m256i m0f = _mm256_set1_epi8(0x0F);
+        for (int t = 0; t < B; ++t) out[t] = 0.0f;
+        for (int b = 0; b < nb; ++b) {
+            const uint8_t* blk = row + (size_t)b * 144;
+            if (b + 1 < nb) _mm_prefetch((const char*)(blk + 144), _MM_HINT_T0);
+            uint16_t dh, dmh; std::memcpy(&dh, blk, 2); std::memcpy(&dmh, blk + 2, 2);
+            float fd = fp16_to_f32(dh), fdm = fp16_to_f32(dmh);
+            const uint8_t *sc = blk + 4, *q = blk + 16;
+            int32_t sumi[6]{}, summ[6]{}; int is = 0;
+            for (int j = 0; j < 256; j += 64) {
+                uint8_t s1, m1, s2, m2; get_scale_min_k4(is, sc, s1, m1); get_scale_min_k4(is + 1, sc, s2, m2);
+                __m256i qb = _mm256_loadu_si256((const __m256i*)q);
+                __m256i lo = _mm256_and_si256(qb, m0f);
+                __m256i hi = _mm256_and_si256(_mm256_srli_epi16(qb, 4), m0f);
+                int b0 = b * 16 + (j >> 4);
+                for (int t = 0; t < B; ++t) {
+                    const Q8ActVec& qt = *qx[t];
+                    __m256i p0 = _mm256_madd_epi16(_mm256_maddubs_epi16(lo, _mm256_loadu_si256((const __m256i*)(qt.qs256 + b * 256 + j))), ones16);
+                    __m256i p1 = _mm256_madd_epi16(_mm256_maddubs_epi16(hi, _mm256_loadu_si256((const __m256i*)(qt.qs256 + b * 256 + j + 32))), ones16);
+                    sumi[t] += (int32_t)s1 * hsum_i32_avx2(p0) + (int32_t)s2 * hsum_i32_avx2(p1);
+                    const int32_t* bst = qt.bsum16 + b0;
+                    summ[t] += (int32_t)m1 * (bst[0] + bst[1]) + (int32_t)m2 * (bst[2] + bst[3]);
+                }
+                q += 32; is += 2;
+            }
+            for (int t = 0; t < B; ++t)
+                out[t] += (fd * qx[t]->d256[b]) * (float)sumi[t] - (fdm * qx[t]->d256[b]) * (float)summ[t];
+        }
+        return;
+    }
+    if (type == GT_Q5_K) {
+        int nb = cols / 256;
+        const __m256i m0f = _mm256_set1_epi8(0x0F), m16 = _mm256_set1_epi8(16);
+        for (int t = 0; t < B; ++t) out[t] = 0.0f;
+        for (int b = 0; b < nb; ++b) {
+            const uint8_t* blk = row + (size_t)b * 176;
+            if (b + 1 < nb) _mm_prefetch((const char*)(blk + 176), _MM_HINT_T0);
+            uint16_t dh, dmh; std::memcpy(&dh, blk, 2); std::memcpy(&dmh, blk + 2, 2);
+            float fd = fp16_to_f32(dh), fdm = fp16_to_f32(dmh);
+            const uint8_t* sc = blk + 4;
+            __m256i qh = _mm256_loadu_si256((const __m256i*)(blk + 16));
+            const uint8_t* ql = blk + 48;
+            int32_t sumi[6]{}, summ[6]{}; int is = 0; uint8_t u1 = 1, u2 = 2;
+            for (int j = 0; j < 256; j += 64) {
+                uint8_t s1, m1, s2, m2; get_scale_min_k4(is, sc, s1, m1); get_scale_min_k4(is + 1, sc, s2, m2);
+                __m256i vu1 = _mm256_set1_epi8((char)u1), vu2 = _mm256_set1_epi8((char)u2);
+                __m256i qb = _mm256_loadu_si256((const __m256i*)ql);
+                __m256i lo = _mm256_add_epi8(_mm256_and_si256(qb, m0f), _mm256_and_si256(_mm256_cmpeq_epi8(_mm256_and_si256(qh, vu1), vu1), m16));
+                __m256i hi = _mm256_add_epi8(_mm256_and_si256(_mm256_srli_epi16(qb, 4), m0f), _mm256_and_si256(_mm256_cmpeq_epi8(_mm256_and_si256(qh, vu2), vu2), m16));
+                int b0 = b * 16 + (j >> 4);
+                for (int t = 0; t < B; ++t) {
+                    const Q8ActVec& qt = *qx[t];
+                    __m256i p0 = _mm256_madd_epi16(_mm256_maddubs_epi16(lo, _mm256_loadu_si256((const __m256i*)(qt.qs256 + b * 256 + j))), ones16);
+                    __m256i p1 = _mm256_madd_epi16(_mm256_maddubs_epi16(hi, _mm256_loadu_si256((const __m256i*)(qt.qs256 + b * 256 + j + 32))), ones16);
+                    sumi[t] += (int32_t)s1 * hsum_i32_avx2(p0) + (int32_t)s2 * hsum_i32_avx2(p1);
+                    const int32_t* bst = qt.bsum16 + b0;
+                    summ[t] += (int32_t)m1 * (bst[0] + bst[1]) + (int32_t)m2 * (bst[2] + bst[3]);
+                }
+                ql += 32; is += 2; u1 <<= 2; u2 <<= 2;
+            }
+            for (int t = 0; t < B; ++t)
+                out[t] += (fd * qx[t]->d256[b]) * (float)sumi[t] - (fdm * qx[t]->d256[b]) * (float)summ[t];
         }
         return;
     }
@@ -1919,6 +2251,108 @@ static void vnni_gemm_raw(
             }
             for (int r = 0; r < 4; ++r) Y[(size_t)t * y_stride + (r0 + r)] = out[r];
         }
+#elif defined(__AVX2__)
+        // Native AVX2 overflow-free INT8xINT8 GEMM: wu^0x80 -> signed int8 in [-127..127],
+        // sign_epi8(|w|, sign(w)*x) guarantees |w|*|x|*2 <= 32258 < 32767 (zero int16 saturation!)
+        const __m256i v80 = _mm256_set1_epi8((char)0x80);
+        const __m256i ones16 = _mm256_set1_epi16(1);
+        const __m256i z256 = _mm256_setzero_si256();
+        auto hsum_i32_256 = [](__m256i v) -> int32_t {
+            __m128i s = _mm_add_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
+            s = _mm_add_epi32(s, _mm_srli_si128(s, 8));
+            s = _mm_add_epi32(s, _mm_srli_si128(s, 4));
+            return _mm_cvtsi128_si32(s);
+        };
+        for (; t + 2 <= B; t += 2) {
+            float o0[4]{}, o1[4]{};
+            const int8_t* x0 = Xq.qs.data() + (size_t)(t + 0) * cols;
+            const int8_t* x1 = Xq.qs.data() + (size_t)(t + 1) * cols;
+            const float* d0 = Xq.d.data() + (size_t)(t + 0) * nb;
+            const float* d1 = Xq.d.data() + (size_t)(t + 1) * nb;
+            for (int b = 0; b < nb; ++b) {
+                __m256i a00=z256, a10=z256, a20=z256, a30=z256;
+                __m256i a01=z256, a11=z256, a21=z256, a31=z256;
+                const int off = b * 256;
+                for (int k = 0; k < 256; k += 32) {
+                    __m256i vx0 = _mm256_loadu_si256((const __m256i*)(x0 + off + k));
+                    __m256i vx1 = _mm256_loadu_si256((const __m256i*)(x1 + off + k));
+                    __m256i wi, aw;
+                    wi = _mm256_xor_si256(_mm256_load_si256((const __m256i*)(wu[0] + off + k)), v80);
+                    aw = _mm256_sign_epi8(wi, wi);
+                    a00 = _mm256_add_epi32(a00, _mm256_madd_epi16(_mm256_maddubs_epi16(aw, _mm256_sign_epi8(vx0, wi)), ones16));
+                    a01 = _mm256_add_epi32(a01, _mm256_madd_epi16(_mm256_maddubs_epi16(aw, _mm256_sign_epi8(vx1, wi)), ones16));
+                    wi = _mm256_xor_si256(_mm256_load_si256((const __m256i*)(wu[1] + off + k)), v80);
+                    aw = _mm256_sign_epi8(wi, wi);
+                    a10 = _mm256_add_epi32(a10, _mm256_madd_epi16(_mm256_maddubs_epi16(aw, _mm256_sign_epi8(vx0, wi)), ones16));
+                    a11 = _mm256_add_epi32(a11, _mm256_madd_epi16(_mm256_maddubs_epi16(aw, _mm256_sign_epi8(vx1, wi)), ones16));
+                    wi = _mm256_xor_si256(_mm256_load_si256((const __m256i*)(wu[2] + off + k)), v80);
+                    aw = _mm256_sign_epi8(wi, wi);
+                    a20 = _mm256_add_epi32(a20, _mm256_madd_epi16(_mm256_maddubs_epi16(aw, _mm256_sign_epi8(vx0, wi)), ones16));
+                    a21 = _mm256_add_epi32(a21, _mm256_madd_epi16(_mm256_maddubs_epi16(aw, _mm256_sign_epi8(vx1, wi)), ones16));
+                    wi = _mm256_xor_si256(_mm256_load_si256((const __m256i*)(wu[3] + off + k)), v80);
+                    aw = _mm256_sign_epi8(wi, wi);
+                    a30 = _mm256_add_epi32(a30, _mm256_madd_epi16(_mm256_maddubs_epi16(aw, _mm256_sign_epi8(vx0, wi)), ones16));
+                    a31 = _mm256_add_epi32(a31, _mm256_madd_epi16(_mm256_maddubs_epi16(aw, _mm256_sign_epi8(vx1, wi)), ones16));
+                }
+                const float f0 = d0[b], f1 = d1[b];
+                o0[0] += (wd[0][b] * f0) * (float)hsum_i32_256(a00); o1[0] += (wd[0][b] * f1) * (float)hsum_i32_256(a01);
+                o0[1] += (wd[1][b] * f0) * (float)hsum_i32_256(a10); o1[1] += (wd[1][b] * f1) * (float)hsum_i32_256(a11);
+                o0[2] += (wd[2][b] * f0) * (float)hsum_i32_256(a20); o1[2] += (wd[2][b] * f1) * (float)hsum_i32_256(a21);
+                o0[3] += (wd[3][b] * f0) * (float)hsum_i32_256(a30); o1[3] += (wd[3][b] * f1) * (float)hsum_i32_256(a31);
+            }
+            for (int r = 0; r < 4; ++r) {
+                Y[(size_t)(t + 0) * y_stride + (r0 + r)] = o0[r];
+                Y[(size_t)(t + 1) * y_stride + (r0 + r)] = o1[r];
+            }
+        }
+        for (; t < B; ++t) {
+            float out[4]{};
+            const int8_t* xt = Xq.qs.data() + (size_t)t * cols;
+            const float* dt = Xq.d.data() + (size_t)t * nb;
+            for (int b = 0; b < nb; ++b) {
+                __m256i a0=z256, a1=z256, a2=z256, a3=z256;
+                const int off = b * 256;
+                for (int k = 0; k < 256; k += 32) {
+                    __m256i vx = _mm256_loadu_si256((const __m256i*)(xt + off + k));
+                    __m256i wi;
+                    wi = _mm256_xor_si256(_mm256_load_si256((const __m256i*)(wu[0] + off + k)), v80);
+                    a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_sign_epi8(wi, wi), _mm256_sign_epi8(vx, wi)), ones16));
+                    wi = _mm256_xor_si256(_mm256_load_si256((const __m256i*)(wu[1] + off + k)), v80);
+                    a1 = _mm256_add_epi32(a1, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_sign_epi8(wi, wi), _mm256_sign_epi8(vx, wi)), ones16));
+                    wi = _mm256_xor_si256(_mm256_load_si256((const __m256i*)(wu[2] + off + k)), v80);
+                    a2 = _mm256_add_epi32(a2, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_sign_epi8(wi, wi), _mm256_sign_epi8(vx, wi)), ones16));
+                    wi = _mm256_xor_si256(_mm256_load_si256((const __m256i*)(wu[3] + off + k)), v80);
+                    a3 = _mm256_add_epi32(a3, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_sign_epi8(wi, wi), _mm256_sign_epi8(vx, wi)), ones16));
+                }
+                const float f = dt[b];
+                out[0] += (wd[0][b] * f) * (float)hsum_i32_256(a0);
+                out[1] += (wd[1][b] * f) * (float)hsum_i32_256(a1);
+                out[2] += (wd[2][b] * f) * (float)hsum_i32_256(a2);
+                out[3] += (wd[3][b] * f) * (float)hsum_i32_256(a3);
+            }
+            for (int r = 0; r < 4; ++r) Y[(size_t)t * y_stride + (r0 + r)] = out[r];
+        }
+#else
+        for (; t < B; ++t) {
+            float out[4]{};
+            const int8_t* xt = Xq.qs.data() + (size_t)t * cols;
+            const float* dt = Xq.d.data() + (size_t)t * nb;
+            const int32_t* st = Xq.sum256.data() + (size_t)t * nb;
+            for (int b = 0; b < nb; ++b) {
+                int32_t s[4]{};
+                const int off = b * 256;
+                for (int k = 0; k < 256; ++k) {
+                    int32_t xv = (int32_t)xt[off + k];
+                    s[0] += (int32_t)wu[0][off + k] * xv;
+                    s[1] += (int32_t)wu[1][off + k] * xv;
+                    s[2] += (int32_t)wu[2][off + k] * xv;
+                    s[3] += (int32_t)wu[3][off + k] * xv;
+                }
+                const int32_t c = 128 * st[b]; const float f = dt[b];
+                for (int r = 0; r < 4; ++r) out[r] += (wd[r][b] * f) * (float)(s[r] - c);
+            }
+            for (int r = 0; r < 4; ++r) Y[(size_t)t * y_stride + (r0 + r)] = out[r];
+        }
 #endif
     }
     // Tail rows (if rows % 4 != 0)
@@ -1942,6 +2376,478 @@ static void vnni_gemm_raw(
 }
 
 // =============================================================================
+// 1B-E8. LEVEL 6 E8_225 LIE-LATTICE CPU KERNELS (AVX-512-VNNI + AVX2 + SCALAR)
+// 59,696 E8 lattice vectors in [-6,+6]^8 shifted +8 -> uint8[8] in [2..14],
+// packed as 466 KB norm-sorted uint64_t LUT (fits 100% in 1 MB private L2 cache,
+// shells 0..4 = 208 KB = 99.4% of accesses!). 2.25 bpw = 9.29 GB ALL-IN-RAM!
+// =============================================================================
+static constexpr uint32_t SQ4E_MAGIC = 0x45385153u; // "SQ8E"
+static constexpr size_t   E8_EXP_BYTES = 884736ull; // 3 x (262144 idx + 32768 sc)
+static constexpr int      E8_N_CODES   = 59696;
+
+struct alignas(64) E8ActVec {
+    float   d64[32];
+    int32_t sum64_x8[32];
+    alignas(64) int8_t qs64[2048];
+};
+
+// Exact Block-128 Orthonormal FWHT (+ optional Vierbein inverse scaling)
+static inline void fwht_128_cpu(const float* __restrict src, const float* __restrict inv_vb, float* __restrict dst, int cols) {
+    const float inv_sqrt128 = 0.08838834764831844f;
+    for (int base = 0; base < cols; base += 128) {
+#ifdef __AVX512F__
+        __m512 v[8];
+        if (inv_vb) {
+            for (int i = 0; i < 8; ++i)
+                v[i] = _mm512_mul_ps(_mm512_loadu_ps(src + base + i * 16), _mm512_loadu_ps(inv_vb + base + i * 16));
+        } else {
+            for (int i = 0; i < 8; ++i)
+                v[i] = _mm512_loadu_ps(src + base + i * 16);
+        }
+        // Stages stride=64, 32, 16 across the 8 ZMM registers (pure register-to-register!)
+        for (int i = 0; i < 4; ++i) { __m512 a = v[i], b = v[i + 4]; v[i] = _mm512_add_ps(a, b); v[i + 4] = _mm512_sub_ps(a, b); }
+        for (int g = 0; g < 8; g += 4) {
+            for (int i = 0; i < 2; ++i) { __m512 a = v[g + i], b = v[g + i + 2]; v[g + i] = _mm512_add_ps(a, b); v[g + i + 2] = _mm512_sub_ps(a, b); }
+        }
+        for (int g = 0; g < 8; g += 2) { __m512 a = v[g], b = v[g + 1]; v[g] = _mm512_add_ps(a, b); v[g + 1] = _mm512_sub_ps(a, b); }
+        // In-register stages stride=8, 4, 2, 1 on each 16-lane ZMM
+        const __m512 sgn1 = _mm512_setr_ps(1,-1,1,-1, 1,-1,1,-1, 1,-1,1,-1, 1,-1,1,-1);
+        const __m512 sgn2 = _mm512_setr_ps(1,1,-1,-1, 1,1,-1,-1, 1,1,-1,-1, 1,1,-1,-1);
+        const __m512 sgn4 = _mm512_setr_ps(1,1,1,1, -1,-1,-1,-1, 1,1,1,1, -1,-1,-1,-1);
+        const __m512 sgn8 = _mm512_setr_ps(1,1,1,1, 1,1,1,1, -1,-1,-1,-1, -1,-1,-1,-1);
+        const __m512 vinv = _mm512_set1_ps(inv_sqrt128);
+        for (int i = 0; i < 8; ++i) {
+            __m512 x = v[i];
+            // stride 1: swap adjacent pairs (0<->1, 2<->3, ...)
+            __m512 p1 = _mm512_permute_ps(x, 0xB1);
+            x = _mm512_fmadd_ps(x, sgn1, p1); // even: x0+x1, odd: x0-x1!
+            // stride 2: swap 2-float halves within 4-float lane (0,1 <-> 2,3)
+            __m512 p2 = _mm512_permute_ps(x, 0x4E);
+            x = _mm512_fmadd_ps(x, sgn2, p2);
+            // stride 4: swap 4-float lanes (0<->1, 2<->3)
+            __m512 p4 = _mm512_shuffle_f32x4(x, x, 0xB1);
+            x = _mm512_fmadd_ps(x, sgn4, p4);
+            // stride 8: swap 8-float halves (0,1 <-> 2,3)
+            __m512 p8 = _mm512_shuffle_f32x4(x, x, 0x4E);
+            x = _mm512_fmadd_ps(x, sgn8, p8);
+            _mm512_storeu_ps(dst + base + i * 16, _mm512_mul_ps(x, vinv));
+        }
+#else
+        alignas(64) float buf[128];
+        if (inv_vb) { for (int i = 0; i < 128; ++i) buf[i] = src[base + i] * inv_vb[base + i]; }
+        else        { std::memcpy(buf, src + base, 128 * 4); }
+        for (int len = 1; len < 128; len <<= 1) {
+            for (int i = 0; i < 128; i += len << 1) {
+                for (int j = 0; j < len; ++j) {
+                    float a = buf[i + j], b = buf[i + j + len];
+                    buf[i + j] = a + b; buf[i + j + len] = a - b;
+                }
+            }
+        }
+        for (int i = 0; i < 128; ++i) dst[base + i] = buf[i] * inv_sqrt128;
+#endif
+    }
+}
+
+static inline void quantize_x_e8(const float* __restrict x, int cols, E8ActVec& qx) {
+    const int nb = cols >> 6; // cols / 64 (stores even/odd split per 64 for 104 KB L2 e8_lut32!)
+#ifdef __AVX512F__
+    const __m512 v127 = _mm512_set1_ps(127.0f), vm127 = _mm512_set1_ps(-127.0f);
+    const __m512 vabs = _mm512_castsi512_ps(_mm512_set1_epi32(0x7FFFFFFF));
+    const __m128i shuf_eo = _mm_setr_epi8(0,2,4,6,8,10,12,14, 1,3,5,7,9,11,13,15);
+    for (int b = 0; b < nb; ++b) {
+        const float* xb = x + (b << 6);
+        __m512 v0 = _mm512_loadu_ps(xb),      v1 = _mm512_loadu_ps(xb + 16);
+        __m512 v2 = _mm512_loadu_ps(xb + 32), v3 = _mm512_loadu_ps(xb + 48);
+        __m512 m0 = _mm512_max_ps(_mm512_and_ps(v0, vabs), _mm512_and_ps(v1, vabs));
+        __m512 m1 = _mm512_max_ps(_mm512_and_ps(v2, vabs), _mm512_and_ps(v3, vabs));
+        float amax = _mm512_reduce_max_ps(_mm512_max_ps(m0, m1));
+        float d = (amax > 1e-8f) ? (amax / 127.0f) : (1.0f / 127.0f);
+        qx.d64[b] = d;
+        __m512 inv = _mm512_set1_ps(1.0f / d);
+        __m512i i0 = _mm512_cvtps_epi32(_mm512_min_ps(_mm512_max_ps(_mm512_mul_ps(v0, inv), vm127), v127));
+        __m512i i1 = _mm512_cvtps_epi32(_mm512_min_ps(_mm512_max_ps(_mm512_mul_ps(v1, inv), vm127), v127));
+        __m512i i2 = _mm512_cvtps_epi32(_mm512_min_ps(_mm512_max_ps(_mm512_mul_ps(v2, inv), vm127), v127));
+        __m512i i3 = _mm512_cvtps_epi32(_mm512_min_ps(_mm512_max_ps(_mm512_mul_ps(v3, inv), vm127), v127));
+        __m512i isum = _mm512_add_epi32(_mm512_add_epi32(i0, i1), _mm512_add_epi32(i2, i3));
+        qx.sum64_x8[b] = _mm512_reduce_add_epi32(isum) * 8;
+        __m128i p0 = _mm_shuffle_epi8(_mm512_cvtsepi32_epi8(i0), shuf_eo);
+        __m128i p1 = _mm_shuffle_epi8(_mm512_cvtsepi32_epi8(i1), shuf_eo);
+        __m128i p2 = _mm_shuffle_epi8(_mm512_cvtsepi32_epi8(i2), shuf_eo);
+        __m128i p3 = _mm_shuffle_epi8(_mm512_cvtsepi32_epi8(i3), shuf_eo);
+        int8_t* dst = qx.qs64 + (b << 6);
+        _mm_store_si128((__m128i*)(dst +  0), _mm_unpacklo_epi64(p0, p1));
+        _mm_store_si128((__m128i*)(dst + 16), _mm_unpacklo_epi64(p2, p3));
+        _mm_store_si128((__m128i*)(dst + 32), _mm_unpackhi_epi64(p0, p1));
+        _mm_store_si128((__m128i*)(dst + 48), _mm_unpackhi_epi64(p2, p3));
+    }
+#else
+    for (int b = 0; b < nb; ++b) {
+        const float* xb = x + (b << 6);
+        float amax = 0.0f;
+        for (int j = 0; j < 64; ++j) amax = std::max(amax, std::fabs(xb[j]));
+        float d = (amax > 1e-8f) ? (amax / 127.0f) : (1.0f / 127.0f);
+        qx.d64[b] = d;
+        float inv = 1.0f / d;
+        int32_t s = 0;
+        int8_t* dst = qx.qs64 + (b << 6);
+        for (int j = 0; j < 32; ++j) {
+            int qe = std::max(-127, std::min(127, (int)std::lrintf(xb[2 * j] * inv)));
+            int qo = std::max(-127, std::min(127, (int)std::lrintf(xb[2 * j + 1] * inv)));
+            dst[j] = (int8_t)qe; dst[32 + j] = (int8_t)qo; s += qe + qo;
+        }
+        qx.sum64_x8[b] = s * 8;
+    }
+#endif
+}
+
+// Exact FP32 reference E8 row dot (decodes 4-bit packed lut32!)
+static inline float dot_e8_row_f32(
+    const uint16_t* __restrict idx, const uint16_t* __restrict sc, int cols,
+    const float* __restrict x, const uint32_t* __restrict lut32
+) {
+    const int nb = cols >> 6;
+    float acc = 0.0f;
+    for (int b = 0; b < nb; ++b) {
+        const uint16_t* ib = idx + (b << 3);
+        const float* xb = x + (b << 6);
+        float bs = 0.0f;
+        for (int g = 0; g < 8; ++g) {
+            uint32_t u = lut32[ib[g]];
+            for (int k = 0; k < 4; ++k) {
+                uint32_t bt = (u >> (k * 8)) & 0xFFu;
+                int we = (int)(bt & 0xFu) - 8;
+                int wo = (int)(bt >> 4)   - 8;
+                bs += (float)we * xb[g * 8 + 2 * k] + (float)wo * xb[g * 8 + 2 * k + 1];
+            }
+        }
+        acc += fp16_to_f32(sc[b]) * bs;
+    }
+    return acc;
+}
+
+#ifdef __AVX512F__
+static inline float e8_hsum_m128(__m128 v) {
+    __m128 sh = _mm_movehdup_ps(v);
+    __m128 s = _mm_add_ps(v, sh);
+    sh = _mm_movehl_ps(sh, s);
+    return _mm_cvtss_f32(_mm_add_ss(s, sh));
+}
+static inline __m128i e8_hsum4_zmm(__m512i p0, __m512i p1, __m512i p2, __m512i p3) {
+    __m256i s0 = _mm256_add_epi32(_mm512_castsi512_si256(p0), _mm512_extracti64x4_epi64(p0, 1));
+    __m256i s1 = _mm256_add_epi32(_mm512_castsi512_si256(p1), _mm512_extracti64x4_epi64(p1, 1));
+    __m256i s2 = _mm256_add_epi32(_mm512_castsi512_si256(p2), _mm512_extracti64x4_epi64(p2, 1));
+    __m256i s3 = _mm256_add_epi32(_mm512_castsi512_si256(p3), _mm512_extracti64x4_epi64(p3, 1));
+    __m256i h = _mm256_hadd_epi32(_mm256_hadd_epi32(s0, s1), _mm256_hadd_epi32(s2, s3));
+    return _mm_add_epi32(_mm256_castsi256_si128(h), _mm256_extracti128_si256(h, 1));
+}
+static inline __m512i e8_load_wu32_avx512(const uint16_t* __restrict ib, const uint32_t* __restrict lut32) {
+    const __m256i m0f = _mm256_set1_epi8(0x0F);
+    __m256i pk = _mm256_set_epi32((int)lut32[ib[7]], (int)lut32[ib[6]], (int)lut32[ib[5]], (int)lut32[ib[4]],
+                                  (int)lut32[ib[3]], (int)lut32[ib[2]], (int)lut32[ib[1]], (int)lut32[ib[0]]);
+    return _mm512_inserti64x4(_mm512_castsi256_si512(_mm256_and_si256(pk, m0f)),
+                              _mm256_and_si256(_mm256_srli_epi16(pk, 4), m0f), 1);
+}
+#elif defined(__AVX2__)
+static inline int32_t e8_dot64_lut32_avx2(const uint16_t* __restrict ib, const uint32_t* __restrict lut32, const int8_t* __restrict xb) {
+    const __m256i ones16 = _mm256_set1_epi16(1), m0f = _mm256_set1_epi8(0x0F);
+    __m256i pk = _mm256_set_epi32((int)lut32[ib[7]], (int)lut32[ib[6]], (int)lut32[ib[5]], (int)lut32[ib[4]],
+                                  (int)lut32[ib[3]], (int)lut32[ib[2]], (int)lut32[ib[1]], (int)lut32[ib[0]]);
+    __m256i w0 = _mm256_and_si256(pk, m0f);
+    __m256i w1 = _mm256_and_si256(_mm256_srli_epi16(pk, 4), m0f);
+    __m256i x0 = _mm256_load_si256((const __m256i*)(xb));
+    __m256i x1 = _mm256_load_si256((const __m256i*)(xb + 32));
+    __m256i s = _mm256_add_epi32(_mm256_madd_epi16(_mm256_maddubs_epi16(w0, x0), ones16),
+                                 _mm256_madd_epi16(_mm256_maddubs_epi16(w1, x1), ones16));
+    __m128i s128 = _mm_add_epi32(_mm256_castsi256_si128(s), _mm256_extracti128_si256(s, 1));
+    s128 = _mm_add_epi32(s128, _mm_srli_si128(s128, 8));
+    s128 = _mm_add_epi32(s128, _mm_srli_si128(s128, 4));
+    return _mm_cvtsi128_si32(s128);
+}
+#endif
+
+// Zero-spill 4-block batched E8 VNNI Dot (B=1, hits ~50 GB/s on 8-core DDR5!)
+static inline float dot_e8_row_vnni(
+    const uint16_t* __restrict idx, const uint16_t* __restrict sc, int cols,
+    const E8ActVec& qx, const uint32_t* __restrict lut32
+) {
+    const int nb = cols >> 6;
+#ifdef __AVX512F__
+    const __m512i zero = _mm512_setzero_si512();
+    __m128 acc = _mm_setzero_ps();
+    for (int b = 0; b < nb; b += 4) {
+        if (b + 4 < nb) _mm_prefetch((const char*)(idx + ((b + 4) << 3)), _MM_HINT_T0);
+        __m512i p0 = _mm512_dpbusd_epi32(zero, e8_load_wu32_avx512(idx + ((b + 0) << 3), lut32), _mm512_load_si512((const __m512i*)(qx.qs64 + ((b + 0) << 6))));
+        __m512i p1 = _mm512_dpbusd_epi32(zero, e8_load_wu32_avx512(idx + ((b + 1) << 3), lut32), _mm512_load_si512((const __m512i*)(qx.qs64 + ((b + 1) << 6))));
+        __m512i p2 = _mm512_dpbusd_epi32(zero, e8_load_wu32_avx512(idx + ((b + 2) << 3), lut32), _mm512_load_si512((const __m512i*)(qx.qs64 + ((b + 2) << 6))));
+        __m512i p3 = _mm512_dpbusd_epi32(zero, e8_load_wu32_avx512(idx + ((b + 3) << 3), lut32), _mm512_load_si512((const __m512i*)(qx.qs64 + ((b + 3) << 6))));
+        __m128i dots = _mm_sub_epi32(e8_hsum4_zmm(p0, p1, p2, p3), _mm_loadu_si128((const __m128i*)(qx.sum64_x8 + b)));
+        __m128 fsc = _mm_mul_ps(_mm_cvtph_ps(_mm_loadl_epi64((const __m128i*)(sc + b))), _mm_loadu_ps(qx.d64 + b));
+        acc = _mm_fmadd_ps(fsc, _mm_cvtepi32_ps(dots), acc);
+    }
+    return e8_hsum_m128(acc);
+#elif defined(__AVX2__)
+    float tot = 0.0f;
+    for (int b = 0; b < nb; ++b) {
+        int32_t dot = e8_dot64_lut32_avx2(idx + (b << 3), lut32, qx.qs64 + (b << 6)) - qx.sum64_x8[b];
+        tot += (fp16_to_f32(sc[b]) * qx.d64[b]) * (float)dot;
+    }
+    return tot;
+#else
+    float tot = 0.0f;
+    for (int b = 0; b < nb; ++b) {
+        const uint16_t* ib = idx + (b << 3);
+        const int8_t* xb = qx.qs64 + (b << 6);
+        int32_t dot = 0;
+        for (int g = 0; g < 8; ++g) {
+            uint32_t u = lut32[ib[g]];
+            for (int k = 0; k < 4; ++k) {
+                uint32_t bt = (u >> (k * 8)) & 0xFFu;
+                dot += (int32_t)(bt & 0xFu) * (int32_t)xb[g * 4 + k] + (int32_t)(bt >> 4) * (int32_t)xb[32 + g * 4 + k];
+            }
+        }
+        tot += (fp16_to_f32(sc[b]) * qx.d64[b]) * (float)(dot - qx.sum64_x8[b]);
+    }
+    return tot;
+#endif
+}
+
+// Zero-spill 2-Row E8 VNNI Dot (B=1): executes 2 zero-spill rows sequentially so ZMM regs never spill!
+static inline void dot_e8_row2_vnni(
+    const uint16_t* __restrict idx0, const uint16_t* __restrict sc0,
+    const uint16_t* __restrict idx1, const uint16_t* __restrict sc1,
+    int cols, const E8ActVec& qx, const uint32_t* __restrict lut32,
+    float& out0, float& out1
+) {
+    out0 = dot_e8_row_vnni(idx0, sc0, cols, qx, lut32);
+    out1 = dot_e8_row_vnni(idx1, sc1, cols, qx, lut32);
+}
+
+// Zero-spill 1-Row x 2-Token Lockstep E8 VNNI Dot (8 ZMMs live -> 0 spills, 1x LUT gather for B=2!)
+static inline void dot_e8_row_b2_vnni(
+    const uint16_t* __restrict idx, const uint16_t* __restrict sc,
+    int cols, const E8ActVec& qx0, const E8ActVec& qx1, const uint32_t* __restrict lut32,
+    float& y0, float& y1
+) {
+    const int nb = cols >> 6;
+#ifdef __AVX512F__
+    const __m512i zero = _mm512_setzero_si512();
+    __m128 a0 = _mm_setzero_ps(), a1 = _mm_setzero_ps();
+    for (int b = 0; b < nb; b += 4) {
+        if (b + 4 < nb) _mm_prefetch((const char*)(idx + ((b + 4) << 3)), _MM_HINT_T0);
+        __m512i w0 = e8_load_wu32_avx512(idx + ((b + 0) << 3), lut32);
+        __m512i p00 = _mm512_dpbusd_epi32(zero, w0, _mm512_load_si512((const __m512i*)(qx0.qs64 + ((b + 0) << 6))));
+        __m512i p10 = _mm512_dpbusd_epi32(zero, w0, _mm512_load_si512((const __m512i*)(qx1.qs64 + ((b + 0) << 6))));
+        __m512i w1 = e8_load_wu32_avx512(idx + ((b + 1) << 3), lut32);
+        __m512i p01 = _mm512_dpbusd_epi32(zero, w1, _mm512_load_si512((const __m512i*)(qx0.qs64 + ((b + 1) << 6))));
+        __m512i p11 = _mm512_dpbusd_epi32(zero, w1, _mm512_load_si512((const __m512i*)(qx1.qs64 + ((b + 1) << 6))));
+        __m512i w2 = e8_load_wu32_avx512(idx + ((b + 2) << 3), lut32);
+        __m512i p02 = _mm512_dpbusd_epi32(zero, w2, _mm512_load_si512((const __m512i*)(qx0.qs64 + ((b + 2) << 6))));
+        __m512i p12 = _mm512_dpbusd_epi32(zero, w2, _mm512_load_si512((const __m512i*)(qx1.qs64 + ((b + 2) << 6))));
+        __m512i w3 = e8_load_wu32_avx512(idx + ((b + 3) << 3), lut32);
+        __m512i p03 = _mm512_dpbusd_epi32(zero, w3, _mm512_load_si512((const __m512i*)(qx0.qs64 + ((b + 3) << 6))));
+        __m512i p13 = _mm512_dpbusd_epi32(zero, w3, _mm512_load_si512((const __m512i*)(qx1.qs64 + ((b + 3) << 6))));
+        __m128 fs = _mm_cvtph_ps(_mm_loadl_epi64((const __m128i*)(sc + b)));
+        __m128i d0 = _mm_sub_epi32(e8_hsum4_zmm(p00, p01, p02, p03), _mm_loadu_si128((const __m128i*)(qx0.sum64_x8 + b)));
+        __m128i d1 = _mm_sub_epi32(e8_hsum4_zmm(p10, p11, p12, p13), _mm_loadu_si128((const __m128i*)(qx1.sum64_x8 + b)));
+        a0 = _mm_fmadd_ps(_mm_mul_ps(fs, _mm_loadu_ps(qx0.d64 + b)), _mm_cvtepi32_ps(d0), a0);
+        a1 = _mm_fmadd_ps(_mm_mul_ps(fs, _mm_loadu_ps(qx1.d64 + b)), _mm_cvtepi32_ps(d1), a1);
+    }
+    y0 = e8_hsum_m128(a0); y1 = e8_hsum_m128(a1);
+#elif defined(__AVX2__)
+    const __m256i ones16 = _mm256_set1_epi16(1), m0f = _mm256_set1_epi8(0x0F);
+    auto hsum_i32_256 = [](__m256i v) -> int32_t {
+        __m128i s = _mm_add_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
+        s = _mm_add_epi32(s, _mm_srli_si128(s, 8));
+        s = _mm_add_epi32(s, _mm_srli_si128(s, 4));
+        return _mm_cvtsi128_si32(s);
+    };
+    float a0 = 0.0f, a1 = 0.0f;
+    for (int b = 0; b < nb; ++b) {
+        if (b + 2 < nb) _mm_prefetch((const char*)(idx + ((b + 2) << 3)), _MM_HINT_T0);
+        const uint16_t* ib = idx + (b << 3);
+        __m256i pk = _mm256_set_epi32((int)lut32[ib[7]], (int)lut32[ib[6]], (int)lut32[ib[5]], (int)lut32[ib[4]],
+                                      (int)lut32[ib[3]], (int)lut32[ib[2]], (int)lut32[ib[1]], (int)lut32[ib[0]]);
+        __m256i w0 = _mm256_and_si256(pk, m0f);
+        __m256i w1 = _mm256_and_si256(_mm256_srli_epi16(pk, 4), m0f);
+        const int8_t* x0 = qx0.qs64 + (b << 6);
+        const int8_t* x1 = qx1.qs64 + (b << 6);
+        __m256i s0 = _mm256_add_epi32(_mm256_madd_epi16(_mm256_maddubs_epi16(w0, _mm256_load_si256((const __m256i*)x0)), ones16),
+                                      _mm256_madd_epi16(_mm256_maddubs_epi16(w1, _mm256_load_si256((const __m256i*)(x0 + 32))), ones16));
+        __m256i s1 = _mm256_add_epi32(_mm256_madd_epi16(_mm256_maddubs_epi16(w0, _mm256_load_si256((const __m256i*)x1)), ones16),
+                                      _mm256_madd_epi16(_mm256_maddubs_epi16(w1, _mm256_load_si256((const __m256i*)(x1 + 32))), ones16));
+        float fs = fp16_to_f32(sc[b]);
+        a0 += (fs * qx0.d64[b]) * (float)(hsum_i32_256(s0) - qx0.sum64_x8[b]);
+        a1 += (fs * qx1.d64[b]) * (float)(hsum_i32_256(s1) - qx1.sum64_x8[b]);
+    }
+    y0 = a0; y1 = a1;
+#else
+    y0 = dot_e8_row_vnni(idx, sc, cols, qx0, lut32);
+    y1 = dot_e8_row_vnni(idx, sc, cols, qx1, lut32);
+#endif
+}
+
+static inline void dot_e8_row2_b2_vnni(
+    const uint16_t* __restrict idx0, const uint16_t* __restrict sc0,
+    const uint16_t* __restrict idx1, const uint16_t* __restrict sc1,
+    int cols, const E8ActVec& qx0, const E8ActVec& qx1, const uint32_t* __restrict lut32,
+    float& y00, float& y01, float& y10, float& y11
+) {
+    dot_e8_row_b2_vnni(idx0, sc0, cols, qx0, qx1, lut32, y00, y01);
+    dot_e8_row_b2_vnni(idx1, sc1, cols, qx0, qx1, lut32, y10, y11);
+}
+
+// Multi-token E8 VNNI Dot (B <= 6): 1x LUT gather across all B tokens!
+static inline void dot_e8_row_multi_vnni(
+    const uint16_t* __restrict idx, const uint16_t* __restrict sc, int cols,
+    const E8ActVec* const* __restrict qx, int B, const uint32_t* __restrict lut32, float* __restrict out
+) {
+    if (B == 1) { out[0] = dot_e8_row_vnni(idx, sc, cols, *qx[0], lut32); return; }
+    if (B == 2) { dot_e8_row_b2_vnni(idx, sc, cols, *qx[0], *qx[1], lut32, out[0], out[1]); return; }
+    const int nb = cols >> 6;
+    for (int t = 0; t < B; ++t) out[t] = 0.0f;
+#ifdef __AVX512F__
+    const __m512i zero = _mm512_setzero_si512();
+    for (int b = 0; b < nb; ++b) {
+        if (b + 2 < nb) _mm_prefetch((const char*)(idx + ((b + 2) << 3)), _MM_HINT_T0);
+        __m512i wu = e8_load_wu32_avx512(idx + (b << 3), lut32);
+        float fs = fp16_to_f32(sc[b]);
+        for (int t = 0; t < B; ++t) {
+            const E8ActVec& qt = *qx[t];
+            __m512i vx = _mm512_load_si512((const __m512i*)(qt.qs64 + (b << 6)));
+            out[t] += (fs * qt.d64[b]) * (float)(_mm512_reduce_add_epi32(_mm512_dpbusd_epi32(zero, wu, vx)) - qt.sum64_x8[b]);
+        }
+    }
+#else
+    for (int t = 0; t < B; ++t) out[t] = dot_e8_row_vnni(idx, sc, cols, *qx[t], lut32);
+#endif
+}
+
+// L1-Unpacked E8 Prefill GEMM (K >= 4 tokens): unpacks each E8 row ONCE into L1 (2 KB), 4-block batched VNNI!
+static void e8_gemm_raw(
+    const uint16_t* __restrict idx_base, const uint16_t* __restrict sc_base,
+    int rows, int cols, const E8ActVec* __restrict qx, int K,
+    const uint32_t* __restrict lut32, float* __restrict Y, int y_stride
+) {
+    const int nb = cols >> 6;
+    const int idx_stride = cols >> 3;
+    const int sc_stride  = nb;
+    alignas(64) uint8_t wu_buf[2048];
+    alignas(64) float   ws_buf[32];
+#ifdef __AVX512F__
+    const __m512i zero = _mm512_setzero_si512();
+#endif
+    for (int r = 0; r < rows; ++r) {
+        const uint16_t* ir = idx_base + (size_t)r * idx_stride;
+        const uint16_t* sr = sc_base  + (size_t)r * sc_stride;
+        for (int b = 0; b < nb; ++b) {
+            ws_buf[b] = fp16_to_f32(sr[b]);
+#ifdef __AVX512F__
+            _mm512_store_si512((__m512i*)(wu_buf + (b << 6)), e8_load_wu32_avx512(ir + (b << 3), lut32));
+#else
+            uint8_t* dst = wu_buf + (b << 6);
+            const uint16_t* ib = ir + (b << 3);
+            for (int g = 0; g < 8; ++g) {
+                uint32_t u = lut32[ib[g]];
+                for (int k = 0; k < 4; ++k) {
+                    uint32_t bt = (u >> (k * 8)) & 0xFFu;
+                    dst[g * 4 + k] = (uint8_t)(bt & 0xFu);
+                    dst[32 + g * 4 + k] = (uint8_t)(bt >> 4);
+                }
+            }
+#endif
+        }
+#ifdef __AVX512F__
+        for (int t = 0; t < K; ++t) {
+            const E8ActVec& qt = qx[t];
+            __m128 acc = _mm_setzero_ps();
+            for (int b = 0; b < nb; b += 4) {
+                __m512i p0 = _mm512_dpbusd_epi32(zero, _mm512_load_si512((const __m512i*)(wu_buf + ((b + 0) << 6))), _mm512_load_si512((const __m512i*)(qt.qs64 + ((b + 0) << 6))));
+                __m512i p1 = _mm512_dpbusd_epi32(zero, _mm512_load_si512((const __m512i*)(wu_buf + ((b + 1) << 6))), _mm512_load_si512((const __m512i*)(qt.qs64 + ((b + 1) << 6))));
+                __m512i p2 = _mm512_dpbusd_epi32(zero, _mm512_load_si512((const __m512i*)(wu_buf + ((b + 2) << 6))), _mm512_load_si512((const __m512i*)(qt.qs64 + ((b + 2) << 6))));
+                __m512i p3 = _mm512_dpbusd_epi32(zero, _mm512_load_si512((const __m512i*)(wu_buf + ((b + 3) << 6))), _mm512_load_si512((const __m512i*)(qt.qs64 + ((b + 3) << 6))));
+                __m128i dots = _mm_sub_epi32(e8_hsum4_zmm(p0, p1, p2, p3), _mm_loadu_si128((const __m128i*)(qt.sum64_x8 + b)));
+                acc = _mm_fmadd_ps(_mm_mul_ps(_mm_loadu_ps(ws_buf + b), _mm_loadu_ps(qt.d64 + b)), _mm_cvtepi32_ps(dots), acc);
+            }
+            Y[(size_t)t * y_stride + r] = e8_hsum_m128(acc);
+        }
+#elif defined(__AVX2__)
+        const __m256i ones16 = _mm256_set1_epi16(1);
+        for (int t = 0; t < K; ++t) {
+            const E8ActVec& qt = qx[t];
+            float acc = 0.0f;
+            for (int b = 0; b < nb; ++b) {
+                const uint8_t* wb = wu_buf + (b << 6);
+                const int8_t* xb = qt.qs64 + (b << 6);
+                __m256i s = _mm256_add_epi32(
+                    _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_load_si256((const __m256i*)wb), _mm256_load_si256((const __m256i*)xb)), ones16),
+                    _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_load_si256((const __m256i*)(wb + 32)), _mm256_load_si256((const __m256i*)(xb + 32))), ones16));
+                __m128i s128 = _mm_add_epi32(_mm256_castsi256_si128(s), _mm256_extracti128_si256(s, 1));
+                s128 = _mm_add_epi32(s128, _mm_srli_si128(s128, 8));
+                s128 = _mm_add_epi32(s128, _mm_srli_si128(s128, 4));
+                acc += (ws_buf[b] * qt.d64[b]) * (float)(_mm_cvtsi128_si32(s128) - qt.sum64_x8[b]);
+            }
+            Y[(size_t)t * y_stride + r] = acc;
+        }
+#else
+        for (int t = 0; t < K; ++t) {
+            const E8ActVec& qt = qx[t];
+            float acc = 0.0f;
+            for (int b = 0; b < nb; ++b) {
+                const uint8_t* wb = wu_buf + (b << 6);
+                const int8_t* xb = qt.qs64 + (b << 6);
+                int32_t dot = 0;
+                for (int j = 0; j < 64; ++j) dot += (int32_t)wb[j] * (int32_t)xb[j];
+                acc += (ws_buf[b] * qt.d64[b]) * (float)(dot - qt.sum64_x8[b]);
+            }
+            Y[(size_t)t * y_stride + r] = acc;
+        }
+#endif
+    }
+}
+
+// Quantize FP32 matrix [rows, cols] -> GGML Q8_0 (3.75x smaller DDR5 traffic for MoE Router!)
+static inline uint16_t f32_to_fp16(float f) {
+#if defined(__F16C__) || defined(__AVX512F__) || defined(__AVX2__)
+    return (uint16_t)_mm_cvtsi128_si32(_mm_cvtps_ph(_mm_set_ss(f), _MM_FROUND_TO_NEAREST_INT));
+#else
+    uint32_t x; std::memcpy(&x, &f, 4);
+    uint32_t s = (x >> 16) & 0x8000u;
+    int32_t e = (int32_t)((x >> 23) & 0xFFu) - 127 + 15;
+    uint32_t m = x & 0x7FFFFFu;
+    if (e <= 0) return (uint16_t)s;
+    if (e >= 31) return (uint16_t)(s | 0x7C00u);
+    return (uint16_t)(s | ((uint32_t)e << 10) | ((m + 0x1000u) >> 13));
+#endif
+}
+
+static void quantize_mat_f32_to_q8_0(const float* src, int rows, int cols, std::vector<uint8_t>& dst) {
+    const int nb = cols / 32;
+    const size_t rb = (size_t)nb * 34;
+    dst.resize((size_t)rows * rb);
+    for (int r = 0; r < rows; ++r) {
+        const float* xr = src + (size_t)r * cols;
+        uint8_t* dr = dst.data() + (size_t)r * rb;
+        for (int b = 0; b < nb; ++b) {
+            const float* xb = xr + b * 32;
+            float amax = 0.0f;
+            for (int j = 0; j < 32; ++j) amax = std::max(amax, std::fabs(xb[j]));
+            float d = (amax > 1e-8f) ? (amax / 127.0f) : (1.0f / 127.0f);
+            uint16_t dh = f32_to_fp16(d);
+            float fd = fp16_to_f32(dh);
+            float inv = (fd > 1e-12f) ? (1.0f / fd) : 0.0f;
+            uint8_t* blk = dr + (size_t)b * 34;
+            std::memcpy(blk, &dh, 2);
+            int8_t* qs = (int8_t*)(blk + 2);
+            for (int j = 0; j < 32; ++j) {
+                int q = (int)std::lrintf(xb[j] * inv);
+                qs[j] = (int8_t)std::max(-127, std::min(127, q));
+            }
+        }
+    }
+}
+
+// =============================================================================
 // 1C. TWO-STAGE PQ-128 LM-HEAD RESONANCE (33 MB L3-RESIDENT -> 122x LESS DDR5!)
 // =============================================================================
 static constexpr uint32_t SQLP_MAGIC = 0x53514C50; // "SQLP"
@@ -1955,6 +2861,7 @@ public:
     std::vector<uint8_t> codes;   // [vocab * M_sub]
     // Zero-allocation reusable scratch buffers for decode screening
     mutable std::vector<float> lut_buf;
+    mutable std::vector<uint8_t> lut_u8;
     mutable std::vector<std::vector<std::pair<float, int>>> per_t_buf;
     mutable std::vector<std::pair<float, int>> merged_buf;
 
@@ -1975,16 +2882,20 @@ public:
         return loaded;
     }
 
-    // Stage 1: Zero-alloc L3-resident PQ-128 resonance screening -> returns top_k candidate token IDs (+ specials/ASCII)!
+    // Stage 1: Zero-alloc 32 KB L1D-Resident uint8 PQ-128 resonance screening (4x smaller LUT -> 100% L1D hit!)
     void screen_candidates(const float* __restrict x, int top_k, int n_threads, std::vector<int>& out_cands) const {
         const int nt = std::max(1, n_threads);
-        const int local_k = std::min((int)vocab, std::max(256, top_k / 2));
+        const int local_k = std::min((int)vocab, std::max(128, top_k / 4));
         if ((int)per_t_buf.size() < nt) per_t_buf.resize(nt);
         for (int t = 0; t < nt; ++t) { per_t_buf[t].clear(); if ((int)per_t_buf[t].capacity() < local_k + 1) per_t_buf[t].reserve(local_k + 1); }
         const int M = (int)M_sub;
+        const size_t n_lut = (size_t)M * K_cent;
+        if (lut_u8.size() < n_lut) lut_u8.resize(n_lut);
         float* lut = lut_buf.data();
+        uint8_t* lu8 = lut_u8.data();
+        float g_mn = 1e30f, g_mx = -1e30f, g_scale = 1.0f, g_bias = 0.0f;
 
-        // Single parallel region: Stage 1a (LUT build) -> implicit barrier -> Stage 1b (248K L3 scan)!
+        // Single parallel region: Stage 1a (LUT build) -> quantize to 32 KB L1D uint8 -> Stage 1b (248K scan)!
         #pragma omp parallel num_threads(nt)
         {
             #pragma omp for schedule(static)
@@ -1992,29 +2903,54 @@ public:
                 const float* xs = x + (size_t)s * d_sub;
                 const float* cb = &codebooks[(size_t)s * K_cent * d_sub];
                 float* ls = &lut[(size_t)s * K_cent];
-                for (int c = 0; c < (int)K_cent; ++c) ls[c] = dot_f32_avx(cb + (size_t)c * d_sub, xs, (int)d_sub);
+#ifdef __AVX512F__
+                if (d_sub == 16) {
+                    __m512 vx = _mm512_loadu_ps(xs);
+                    for (int c = 0; c < (int)K_cent; ++c)
+                        ls[c] = _mm512_reduce_add_ps(_mm512_mul_ps(_mm512_loadu_ps(cb + (size_t)c * 16), vx));
+                } else
+#endif
+                {
+                    for (int c = 0; c < (int)K_cent; ++c) ls[c] = dot_f32_avx(cb + (size_t)c * d_sub, xs, (int)d_sub);
+                }
+            }
+            #pragma omp single
+            {
+                float mn = 1e30f, mx = -1e30f;
+                for (size_t i = 0; i < n_lut; ++i) { float v = lut[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
+                g_mn = mn; g_mx = mx;
+                g_scale = std::max(mx - mn, 1e-6f) / 255.0f;
+                g_bias = (float)M * mn;
+            }
+            const float inv_sc = 1.0f / g_scale;
+            #pragma omp for schedule(static)
+            for (int i = 0; i < (int)n_lut; ++i) {
+                int q = (int)((lut[i] - g_mn) * inv_sc + 0.5f);
+                lu8[i] = (uint8_t)(q < 0 ? 0 : (q > 255 ? 255 : q));
             }
             int tid = omp_get_thread_num();
             int v0 = (int)((int64_t)vocab * tid / nt);
             int v1 = (int)((int64_t)vocab * (tid + 1) / nt);
             auto& heap = per_t_buf[tid];
             auto cmp_min = [](const std::pair<float, int>& a, const std::pair<float, int>& b) { return a.first > b.first; };
+            const float sc_f = g_scale, bi_f = g_bias;
             for (int v = v0; v < v1; ++v) {
                 const uint8_t* cv = &codes[(size_t)v * M];
                 if (v + 4 < v1) _mm_prefetch((const char*)(cv + 4 * M), _MM_HINT_T0);
-                float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f, a4 = 0.0f, a5 = 0.0f, a6 = 0.0f, a7 = 0.0f;
-                int s = 0;
-                for (; s + 8 <= M; s += 8) {
-                    a0 += lut[(size_t)(s + 0) * 256 + cv[s + 0]];
-                    a1 += lut[(size_t)(s + 1) * 256 + cv[s + 1]];
-                    a2 += lut[(size_t)(s + 2) * 256 + cv[s + 2]];
-                    a3 += lut[(size_t)(s + 3) * 256 + cv[s + 3]];
-                    a4 += lut[(size_t)(s + 4) * 256 + cv[s + 4]];
-                    a5 += lut[(size_t)(s + 5) * 256 + cv[s + 5]];
-                    a6 += lut[(size_t)(s + 6) * 256 + cv[s + 6]];
-                    a7 += lut[(size_t)(s + 7) * 256 + cv[s + 7]];
+                uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0;
+                const uint8_t* lp = lu8;
+                for (int s = 0; s < M; s += 8, lp += 2048) {
+                    a0 += lp[0 * 256 + cv[s + 0]];
+                    a1 += lp[1 * 256 + cv[s + 1]];
+                    a2 += lp[2 * 256 + cv[s + 2]];
+                    a3 += lp[3 * 256 + cv[s + 3]];
+                    a4 += lp[4 * 256 + cv[s + 4]];
+                    a5 += lp[5 * 256 + cv[s + 5]];
+                    a6 += lp[6 * 256 + cv[s + 6]];
+                    a7 += lp[7 * 256 + cv[s + 7]];
                 }
-                float sc = (((a0 + a1) + (a2 + a3)) + ((a4 + a5) + (a6 + a7))) * norms[v];
+                uint32_t isum = ((a0 + a1) + (a2 + a3)) + ((a4 + a5) + (a6 + a7));
+                float sc = ((float)isum * sc_f + bi_f) * norms[v];
                 if ((int)heap.size() < local_k) {
                     heap.emplace_back(sc, v);
                     if ((int)heap.size() == local_k) std::make_heap(heap.begin(), heap.end(), cmp_min);
@@ -2472,6 +3408,58 @@ struct ExpertSlot {
     std::vector<uint8_t> gate_raw, up_raw, down_raw;
 };
 
+// Pre-allocated E8 2.25 bpw expert slot (884 KB contiguous -> 1 NVMe read, 0 page-faults!)
+struct E8ExpertSlot {
+    int layer = -1, expert = -1;
+    uint32_t hits = 0, last_used = 0;
+    uint8_t* data = nullptr; // points into contiguous e8_cache_pool!
+};
+
+struct LayerE8Cache {
+    int cap = 0, used = 0;
+    uint32_t tick = 0;
+    int16_t exp_to_slot[256];
+    std::vector<E8ExpertSlot> pool;
+
+    void init(int cap_, uint8_t* base_ptr) {
+        cap = cap_; used = 0; tick = 0;
+        for (int i = 0; i < 256; ++i) exp_to_slot[i] = -1;
+        pool.clear(); pool.resize((size_t)std::max(0, cap));
+        for (int i = 0; i < cap; ++i) pool[i].data = base_ptr + (size_t)i * E8_EXP_BYTES;
+    }
+
+    int find_hit(int e, uint32_t add_hits = 1) {
+        int s = exp_to_slot[e];
+        if (s >= 0) { pool[s].hits += add_hits; pool[s].last_used = ++tick; }
+        return s;
+    }
+
+    int alloc_slot(int li, int e, uint32_t init_hits, const uint8_t* protected_e = nullptr) {
+        int slot_idx = -1;
+        if (used < cap) {
+            slot_idx = used++;
+        } else {
+            float best_score = 1e30f;
+            for (int i = 0; i < cap; ++i) {
+                int oe = pool[i].expert;
+                if (protected_e && oe >= 0 && protected_e[oe]) continue;
+                uint32_t age = tick - pool[i].last_used;
+                float sc = (float)pool[i].hits / (1.0f + 0.0025f * (float)age);
+                if (sc < best_score) { best_score = sc; slot_idx = i; }
+            }
+            if (slot_idx < 0) return -1;
+            int old_e = pool[slot_idx].expert;
+            if (old_e >= 0) exp_to_slot[old_e] = -1;
+        }
+        pool[slot_idx].layer = li;
+        pool[slot_idx].expert = e;
+        pool[slot_idx].hits = init_hits;
+        pool[slot_idx].last_used = ++tick;
+        exp_to_slot[e] = (int16_t)slot_idx;
+        return slot_idx;
+    }
+};
+
 // Per-Layer Frequency-Shielded Zipf MoE Cache (O(1) direct lookup, zero cross-layer prefill thrashing!)
 struct LayerMoECache {
     int cap = 0, used = 0;
@@ -2637,6 +3625,7 @@ struct LayerQ4Weights {
     std::vector<float> idx_q_norm, idx_k_norm;
     // MoE (all 41 layers: 256 routed + 1 shared)
     std::vector<float> ffn_gate_inp, ffn_gate_inp_shexp;
+    std::vector<uint8_t> ffn_gate_inp_q8; // 3.75x smaller Q8_0 router weights (22.3 MB total instead of 83.9 MB FP32!)
     TensorView ffn_gate_shexp, ffn_up_shexp, ffn_down_shexp;
     TensorView ffn_gate_exps, ffn_up_exps, ffn_down_exps;
 };
@@ -2704,13 +3693,58 @@ public:
     bool profile_mode = false;
     double pf_ple = 0, pf_hc = 0, pf_gdn_proj = 0, pf_gdn_scan = 0, pf_attn_proj = 0, pf_attn_bh = 0, pf_moe_sh = 0, pf_moe_exp = 0, pf_lm = 0;
     double pf_bh_rope = 0, pf_bh_push = 0, pf_bh_core = 0;
-    double dc_ple = 0, dc_hc = 0, dc_gdn_proj = 0, dc_gdn_scan = 0, dc_attn_proj = 0, dc_attn_bh = 0, dc_moe_sh = 0, dc_moe_exp = 0, dc_lm = 0;
+    double dc_ple = 0, dc_hc = 0, dc_gdn_proj = 0, dc_gdn_scan = 0, dc_attn_proj = 0, dc_attn_bh = 0, dc_router = 0, dc_moe_sh = 0, dc_moe_exp = 0, dc_lm = 0, dc_alloc = 0;
 
     // Backing GGUF file (Direct-NVMe handle for Zero-RAM PLE Crystal + Cold MoE Experts!)
     std::string gguf_path;
+    std::string e8_moe_path;
+    bool use_e8_moe = false;
+    bool e8_all_in_ram = false;
+    int  e8_n_layers = 0;
+    uint64_t e8_data_off = 0;
+    std::vector<uint32_t> e8_lut32;      // 59,696 x 4B = 233.2 KB (shells 0..4 = 104 KB L2-resident!)
+    std::vector<uint16_t> e8_old2new;    // 59,696 x 2B remap table
+    std::vector<float>    e8_inv_vb;     // [e8_n_layers * D] Vierbein inverse scaling
+    std::vector<uint8_t>  e8_moe_ram;    // 9.29 GB ALL-IN-RAM OR budget-sized contiguous pool!
+    std::vector<LayerE8Cache> e8_caches; // Per-layer Zipf E8 cache when moe_cache_gb < 9.3!
+    std::vector<uint8_t>  e8_stream_pool[2]; // 32-slot overflow scratch per double-buffer
+
+    // 21 MB Direct-Mapped RAM PLE N-gram Cache (262,144 x 72B IQ4_NL rows -> ~90% hit rate, 0 NVMe stall!)
+    static constexpr size_t PLE_CACHE_SLOTS = 262144ull;
+    struct PLECacheSlot { uint64_t tag = ~0ull; uint8_t raw[72]; };
+    mutable std::vector<PLECacheSlot> ple_cache;
+    mutable std::atomic_flag ple_locks[1024];
+
+    // Persistent reusable scratch buffers for verify_draft_batch (ZERO heap allocs/page-faults per decode step!)
+    struct VerifyScratch {
+        int cap_B = 0;
+        std::vector<float> Hn, di_b, up_b, xb, yb, inj_b, qkvz_b, qkv_conv_b, ba_b, ssm_o_b;
+        std::vector<float> qg_b, k_b, v_b, ao_b, sh_g_b, sh_u_b, r_all;
+        std::vector<float> ple_embs, ple_pk, ple_pv, exp_hid_vec;
+        std::vector<Q8ActVec> qx_exp_h;
+        std::vector<E8ActVec> e8_qh_exp;
+        void ensure(int B, int D, int hc_dim, int hc_lr, int hc_count, int n_heads, int n_kv_heads, int head_dim, int shared_ffn, int n_experts, int moe_ffn, bool e8) {
+            if (cap_B >= B && (e8 ? (int)e8_qh_exp.size() >= 48 * B : (int)qx_exp_h.size() >= 48 * B)) return;
+            cap_B = std::max(cap_B, B);
+            int cb = cap_B;
+            Hn.resize((size_t)cb * hc_dim); di_b.resize((size_t)cb * (hc_lr + hc_count)); up_b.resize((size_t)cb * hc_dim);
+            xb.resize((size_t)cb * D); yb.resize((size_t)cb * D); inj_b.resize((size_t)cb * hc_count);
+            qkvz_b.resize((size_t)cb * 12288); qkv_conv_b.resize((size_t)cb * 8192); ba_b.resize((size_t)cb * 64); ssm_o_b.resize((size_t)cb * 4096);
+            qg_b.resize((size_t)cb * n_heads * head_dim * 2); k_b.resize((size_t)cb * n_kv_heads * head_dim);
+            v_b.resize((size_t)cb * n_kv_heads * head_dim); ao_b.resize((size_t)cb * n_heads * head_dim);
+            sh_g_b.resize((size_t)cb * shared_ffn); sh_u_b.resize((size_t)cb * shared_ffn);
+            r_all.resize((size_t)cb * n_experts);
+            ple_embs.resize((size_t)cb * 2048); ple_pk.resize((size_t)cb * hc_dim); ple_pv.resize((size_t)cb * D);
+            exp_hid_vec.resize((size_t)48 * cb * moe_ffn);
+            if (e8) e8_qh_exp.resize((size_t)48 * cb); else qx_exp_h.resize((size_t)48 * cb);
+        }
+    };
+    VerifyScratch vscr;
 #ifdef _WIN32
     HANDLE gguf_h = INVALID_HANDLE_VALUE;
     HANDLE gguf_async_h = INVALID_HANDLE_VALUE; // FILE_FLAG_OVERLAPPED handle for async MoE prefetch!
+    HANDLE e8_h = INVALID_HANDLE_VALUE;
+    HANDLE e8_async_h = INVALID_HANDLE_VALUE;
     HANDLE nvme_kv_h = INVALID_HANDLE_VALUE;
     HANDLE nvme_kv_map = nullptr;
     uint8_t* nvme_kv_view = nullptr;
@@ -2777,6 +3811,8 @@ public:
         if (nvme_kv_h != INVALID_HANDLE_VALUE) { CloseHandle(nvme_kv_h); nvme_kv_h = INVALID_HANDLE_VALUE; }
         if (gguf_async_h != INVALID_HANDLE_VALUE) { CloseHandle(gguf_async_h); gguf_async_h = INVALID_HANDLE_VALUE; }
         if (gguf_h != INVALID_HANDLE_VALUE) { CloseHandle(gguf_h); gguf_h = INVALID_HANDLE_VALUE; }
+        if (e8_async_h != INVALID_HANDLE_VALUE) { CloseHandle(e8_async_h); e8_async_h = INVALID_HANDLE_VALUE; }
+        if (e8_h != INVALID_HANDLE_VALUE) { CloseHandle(e8_h); e8_h = INVALID_HANDLE_VALUE; }
 #endif
     }
 
@@ -2883,7 +3919,7 @@ public:
         return st.bh_meta[hkv][b];
     }
 
-    void pread_gguf(uint64_t abs_off, void* dst, size_t n_bytes) const {
+    void pread_handle(HANDLE h, uint64_t abs_off, void* dst, size_t n_bytes) const {
 #ifdef _WIN32
         uint8_t* p = (uint8_t*)dst;
         size_t rem = n_bytes;
@@ -2894,11 +3930,109 @@ public:
             ov.Offset = (DWORD)(off & 0xFFFFFFFFull);
             ov.OffsetHigh = (DWORD)(off >> 32);
             DWORD br = 0;
-            ReadFile(gguf_h, p, chunk, &br, &ov);
+            ReadFile(h, p, chunk, &br, &ov);
             if (br == 0) break;
             p += br; off += br; rem -= br;
         }
 #endif
+    }
+
+    void pread_gguf(uint64_t abs_off, void* dst, size_t n_bytes) const {
+#ifdef _WIN32
+        pread_handle(gguf_h, abs_off, dst, n_bytes);
+#endif
+    }
+
+    // 21 MB Direct-Mapped Thread-Safe PLE Cache (~90% RAM hit rate -> cuts PLE NVMe latency by 8x!)
+    inline void read_ple_row_cached(uint64_t row_id, uint8_t* dst) const {
+        const size_t prb = ple_table.row_bytes();
+        if (!ple_cache.empty()) {
+            const uint64_t slot = (row_id * 11400714819323198485ull) >> 46; // 18-bit Fibonacci hash -> [0..262143]
+            auto& lk = ple_locks[slot & 1023u];
+            while (lk.test_and_set(std::memory_order_acquire)) {}
+            auto& ent = ple_cache[slot];
+            if (ent.tag == row_id) {
+                std::memcpy(dst, ent.raw, prb);
+                lk.clear(std::memory_order_release);
+                return;
+            }
+            lk.clear(std::memory_order_release);
+            pread_gguf(ple_table.abs_off + row_id * prb, dst, prb);
+            while (lk.test_and_set(std::memory_order_acquire)) {}
+            ent.tag = row_id;
+            std::memcpy(ent.raw, dst, prb);
+            lk.clear(std::memory_order_release);
+            return;
+        }
+        pread_gguf(ple_table.abs_off + row_id * prb, dst, prb);
+    }
+
+    inline void e8_remap_expert_inplace(uint8_t* eb) const {
+        const uint16_t* o2n = e8_old2new.data();
+        const size_t offs[3] = {0ull, 294912ull, 589824ull};
+        for (int m = 0; m < 3; ++m) {
+            uint16_t* p = (uint16_t*)(eb + offs[m]);
+            for (int i = 0; i < 131072; ++i) p[i] = o2n[p[i]];
+        }
+    }
+
+    // Retrieve contiguous 884 KB E8 expert pointer (ALL-RAM or Per-Layer Zipf E8 Cache!)
+    void prefetch_e8_experts_async(
+        int li, const int* exps, int n_exps, const uint8_t** pe,
+        AsyncIOBatch& batch, int stream_id, bool admit_to_cache,
+        const int* hit_counts = nullptr, uint8_t* is_miss = nullptr
+    ) {
+        const size_t layer_b = (size_t)n_experts * E8_EXP_BYTES;
+        if (e8_all_in_ram) {
+            const uint8_t* lb = e8_moe_ram.data() + (size_t)li * layer_b;
+            for (int k = 0; k < n_exps; ++k) {
+                pe[k] = lb + (size_t)exps[k] * E8_EXP_BYTES;
+                if (is_miss) is_miss[k] = 0;
+            }
+            return;
+        }
+        auto& cache = e8_caches[li];
+        uint8_t prot[256]{};
+        for (int k = 0; k < n_exps; ++k) prot[exps[k]] = 1;
+        int overflow_idx = 0;
+        auto& sp = e8_stream_pool[stream_id & 1];
+        for (int k = 0; k < n_exps; ++k) {
+            int e = exps[k];
+            uint32_t hw = hit_counts ? (uint32_t)std::max(1, hit_counts[k]) : 1u;
+            int s = cache.find_hit(e, hw);
+            if (s >= 0) {
+                ++moe_hits;
+                pe[k] = cache.pool[s].data;
+                if (is_miss) is_miss[k] = 0;
+            } else {
+                ++moe_misses;
+                if (is_miss) is_miss[k] = 1;
+                int slot_idx = admit_to_cache ? cache.alloc_slot(li, e, hw, prot) : -1;
+                uint8_t* dst = nullptr;
+                if (slot_idx >= 0) {
+                    dst = cache.pool[slot_idx].data;
+                } else {
+                    if ((size_t)(overflow_idx + 1) * E8_EXP_BYTES > sp.size())
+                        sp.resize((size_t)(overflow_idx + 16) * E8_EXP_BYTES);
+                    dst = sp.data() + (size_t)(overflow_idx++) * E8_EXP_BYTES;
+                }
+                pe[k] = dst;
+                uint64_t foff = e8_data_off + (uint64_t)li * layer_b + (uint64_t)e * E8_EXP_BYTES;
+#ifdef _WIN32
+                batch.issue(e8_async_h, e8_h, foff, dst, E8_EXP_BYTES);
+#else
+                pread_handle(e8_h, foff, dst, E8_EXP_BYTES);
+#endif
+            }
+        }
+    }
+
+    inline void e8_wait_and_remap(AsyncIOBatch& batch, const uint8_t** pe, const uint8_t* is_miss, int n_exps) const {
+        batch.wait_all();
+        if (e8_all_in_ram) return;
+        for (int k = 0; k < n_exps; ++k) {
+            if (!is_miss || is_miss[k]) e8_remap_expert_inplace(const_cast<uint8_t*>(pe[k]));
+        }
     }
 
     bool load(const std::string& sq4x_path, const std::string& qbpe_path, const std::string& gguf_override = "") {
@@ -2990,6 +4124,108 @@ public:
             }
         }
 
+        // Load Tier 1: Level 6 E8_225 (9.29 GB ALL-RAM fits 16 GB laptop!) OR legacy GGUF MoE (18.21 GB)
+        use_e8_moe = !e8_moe_path.empty();
+        if (use_e8_moe) {
+            std::ifstream ef(e8_moe_path, std::ios::binary);
+            if (!ef) { std::fprintf(stderr, "Failed to open E8 SQ4E file: %s\n", e8_moe_path.c_str()); return false; }
+            uint32_t ehdr[8]{};
+            ef.read((char*)ehdr, 32);
+            if (ehdr[0] != SQ4E_MAGIC || ehdr[1] != 1u || (int)ehdr[3] != n_experts || (int)ehdr[4] != D || (int)ehdr[5] != moe_ffn || ehdr[6] != 1371u) {
+                std::fprintf(stderr, "Invalid SQ4E header in %s\n", e8_moe_path.c_str()); return false;
+            }
+            e8_n_layers = (int)ehdr[2];
+            std::vector<uint64_t> h_pat(1371);
+            ef.read((char*)h_pat.data(), 1371 * 8);
+            struct E8Entry { uint32_t u32; int sq; uint16_t old_code; };
+            std::vector<E8Entry> entries(E8_N_CODES);
+            for (int code = 0; code < E8_N_CODES; ++code) {
+                uint32_t pat_id, sm;
+                bool is_h8 = (code < 29056);
+                if (is_h8) { pat_id = (uint32_t)code >> 7; sm = (uint32_t)code & 127u; }
+                else if (code < 29312) { pat_id = 227u; sm = (uint32_t)(code - 29056); }
+                else if (code < 36480) { uint32_t d = (uint32_t)(code - 29312); pat_id = 228u + (d >> 7); sm = d & 127u; }
+                else if (code < 38272) { uint32_t d = (uint32_t)(code - 36480); pat_id = 284u + (d >> 6); sm = d & 63u; }
+                else if (code < 47232) { uint32_t d = (uint32_t)(code - 38272); pat_id = 312u + (d >> 5); sm = d & 31u; }
+                else { uint32_t d = (uint32_t)(code - 47232); pat_id = 592u + (d >> 4); sm = d & 15u; }
+                uint64_t u64 = h_pat[pat_id];
+                uint32_t u[8]; int sum_u = 0, sq = 0;
+                for (int i = 0; i < 8; ++i) { u[i] = (uint32_t)((u64 >> (i * 8)) & 0xFFu); sum_u += (int)u[i]; sq += (int)(u[i] * u[i]); }
+                int8_t w[8];
+                if (is_h8) {
+                    int pop = 0; for (int b = 0; b < 7; ++b) pop += (int)((sm >> b) & 1u);
+                    uint32_t s8 = ((uint32_t)pop ^ (((uint32_t)sum_u >> 1) & 1u)) & 1u;
+                    sm |= (s8 << 7);
+                    for (int i = 0; i < 8; ++i) w[i] = ((sm >> i) & 1u) ? (int8_t)(-(int)u[i]) : (int8_t)u[i];
+                } else {
+                    uint32_t smc = sm;
+                    for (int i = 0; i < 8; ++i) {
+                        int v = (int)u[i];
+                        if (v != 0) { if (smc & 1u) v = -v; smc >>= 1; }
+                        w[i] = (int8_t)v;
+                    }
+                }
+                // Pack 8 unsigned shifted weights (w[i]+8 in [2..14]) as 4-bit even/odd nibbles -> 233 KB LUT (104 KB hot L2)!
+                uint32_t pk4 = 0u;
+                for (int j = 0; j < 4; ++j) {
+                    uint8_t bt = (uint8_t)(w[2 * j] + 8) | (uint8_t)((w[2 * j + 1] + 8) << 4);
+                    pk4 |= ((uint32_t)bt << (j * 8));
+                }
+                entries[code] = {pk4, sq, (uint16_t)code};
+            }
+            std::stable_sort(entries.begin(), entries.end(), [](const E8Entry& a, const E8Entry& b) { return a.sq < b.sq; });
+            e8_lut32.resize(E8_N_CODES);
+            e8_old2new.resize(E8_N_CODES);
+            for (int nc = 0; nc < E8_N_CODES; ++nc) {
+                e8_lut32[nc] = entries[nc].u32;
+                e8_old2new[entries[nc].old_code] = (uint16_t)nc;
+            }
+            e8_inv_vb.resize((size_t)e8_n_layers * D);
+            ef.read((char*)e8_inv_vb.data(), (std::streamsize)(e8_inv_vb.size() * 4));
+            e8_data_off = (uint64_t)ef.tellg();
+            const size_t e8_total_bytes = (size_t)e8_n_layers * (size_t)n_experts * E8_EXP_BYTES;
+            e8_all_in_ram = (moe_cache_gb * 1e9 >= (double)e8_total_bytes);
+            moe_all_in_ram = e8_all_in_ram;
+            if (e8_all_in_ram) {
+                std::printf("[LOAD] Level 6 E8_225 MoE: Pinning ALL %d x 256 experts (%.2f GB / %.2f GiB) into RAM (0 SSD misses -> 16GB Laptop All-RAM!)...\n",
+                            e8_n_layers, e8_total_bytes / 1e9, e8_total_bytes / (1024.0 * 1024.0 * 1024.0));
+                e8_moe_ram.resize(e8_total_bytes);
+                ef.read((char*)e8_moe_ram.data(), (std::streamsize)e8_total_bytes);
+                if (!ef) { std::fprintf(stderr, "Truncated SQ4E file %s\n", e8_moe_path.c_str()); return false; }
+                const int tot_exps = e8_n_layers * n_experts;
+                #pragma omp parallel for schedule(static) num_threads(n_threads) if(n_threads > 1)
+                for (int ge = 0; ge < tot_exps; ++ge)
+                    e8_remap_expert_inplace(e8_moe_ram.data() + (size_t)ge * E8_EXP_BYTES);
+            } else {
+                ef.close();
+#ifdef _WIN32
+                e8_h = CreateFileA(e8_moe_path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                   nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_RANDOM_ACCESS, nullptr);
+                if (e8_h == INVALID_HANDLE_VALUE) { std::fprintf(stderr, "Failed to open E8 handle %s (err=%lu)\n", e8_moe_path.c_str(), GetLastError()); return false; }
+                e8_async_h = CreateFileA(e8_moe_path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_RANDOM_ACCESS | FILE_FLAG_OVERLAPPED, nullptr);
+#endif
+                size_t budget_slots = std::max<size_t>((size_t)e8_n_layers * 8, (size_t)((moe_cache_gb * 1e9) / (double)E8_EXP_BYTES));
+                int mtp_slots = (e8_n_layers > n_layers && has_mtp) ? std::min<int>(n_experts, std::max<int>(32, (int)(budget_slots / 16))) : 0;
+                int trunk_slots = std::min<int>(n_experts, std::max<int>(8, (int)((budget_slots - (size_t)mtp_slots) / (size_t)n_layers)));
+                size_t total_slots = (size_t)n_layers * (size_t)trunk_slots + (size_t)mtp_slots;
+                e8_moe_ram.resize(total_slots * E8_EXP_BYTES); // pre-allocated contiguous pool -> 0 runtime page faults!
+                e8_caches.resize((size_t)e8_n_layers);
+                size_t off_s = 0;
+                for (int li = 0; li < n_layers; ++li) {
+                    e8_caches[li].init(trunk_slots, e8_moe_ram.data() + off_s * E8_EXP_BYTES);
+                    off_s += (size_t)trunk_slots;
+                }
+                if (e8_n_layers > n_layers && mtp_slots > 0) {
+                    e8_caches[n_layers].init(mtp_slots, e8_moe_ram.data() + off_s * E8_EXP_BYTES);
+                }
+                e8_stream_pool[0].resize((size_t)64 * E8_EXP_BYTES);
+                e8_stream_pool[1].resize((size_t)64 * E8_EXP_BYTES);
+                std::printf("[LOAD] Level 6 E8_225 Zipf-Cache: %.2f GB RAM (%d/256 slots/trunk-layer%s) + Pre-Allocated Async NVMe!\n",
+                            (total_slots * E8_EXP_BYTES) / 1e9, trunk_slots,
+                            mtp_slots ? (", " + std::to_string(mtp_slots) + " slots MTP").c_str() : "");
+            }
+        } else {
         // Load Tier 1 (MoE Experts, 18.21 GB) either fully into RAM OR configure LRU cache!
         moe_all_in_ram = (moe_cache_gb * 1e9 >= (double)t1_tot);
         if (moe_all_in_ram) {
@@ -3018,7 +4254,10 @@ public:
             std::printf("[LOAD] Tier 1 Zipf-MoE Cache: %.2f GB RAM (%d slots/trunk-layer%s) + Async Double-Buffered NVMe SSD!\n",
                         moe_cache_gb, trunk_slots, has_mtp ? (", " + std::to_string(mtp_slots) + " slots MTP").c_str() : "");
         }
-        std::printf("[LOAD] Tier 2 PLE N-gram Crystal (11.52 GB, 160M x 128) -> ZERO-RAM Direct-NVMe SSD!\n");
+        }
+        ple_cache.resize(PLE_CACHE_SLOTS);
+        for (int i = 0; i < 1024; ++i) ple_locks[i].clear();
+        std::printf("[LOAD] Tier 2 PLE N-gram Crystal (11.52 GB, 160M x 128) -> Direct-NVMe + 21 MB RAM Cache!\n");
 
         // Bind named tensors to structured layer descriptors
         auto load_f32_vec = [&](const std::string& name, std::vector<float>& dst) {
@@ -3083,6 +4322,8 @@ public:
             }
 
             load_f32_vec(p + "ffn_gate_inp.weight",       l.ffn_gate_inp);
+            quantize_mat_f32_to_q8_0(l.ffn_gate_inp.data(), n_experts, D, l.ffn_gate_inp_q8);
+            if (use_vnni) { std::vector<float>().swap(l.ffn_gate_inp); } // Free 84 MB FP32 RAM on 16GB laptop!
             load_f32_vec(p + "ffn_gate_inp_shexp.weight", l.ffn_gate_inp_shexp);
             l.ffn_gate_shexp = tmap.at(p + "ffn_gate_shexp.weight");
             l.ffn_up_shexp   = tmap.at(p + "ffn_up_shexp.weight");
@@ -3113,6 +4354,8 @@ public:
             load_f32_vec(p + "indexer.q_norm.weight", mtp_l.idx_q_norm);
             load_f32_vec(p + "indexer.k_norm.weight", mtp_l.idx_k_norm);
             load_f32_vec(p + "ffn_gate_inp.weight",       mtp_l.ffn_gate_inp);
+            quantize_mat_f32_to_q8_0(mtp_l.ffn_gate_inp.data(), n_experts, D, mtp_l.ffn_gate_inp_q8);
+            if (use_vnni) { std::vector<float>().swap(mtp_l.ffn_gate_inp); }
             load_f32_vec(p + "ffn_gate_inp_shexp.weight", mtp_l.ffn_gate_inp_shexp);
             mtp_l.ffn_gate_shexp = tmap.at(p + "ffn_gate_shexp.weight");
             mtp_l.ffn_up_shexp   = tmap.at(p + "ffn_up_shexp.weight");
@@ -3372,6 +4615,74 @@ public:
         return (uint32_t)best;
     }
 
+    // Batched B=2 Greedy LM-Head: screens 248K PQ-128 codes ONCE for BOTH H0 and H1 (2x less DDR5!)
+    void compute_greedy_next_fast_b2(
+        const float* H0, const float* H1, float rep_penalty,
+        const std::vector<uint32_t>& hist, uint32_t draft0,
+        uint32_t& pred0, uint32_t& pred1
+    ) {
+        if (!lm_pq.loaded) {
+            std::memcpy(H_cur.data(), H0, (size_t)hc_dim * 4);
+            pred0 = compute_greedy_next_fast(rep_penalty, hist);
+            if (pred0 == draft0) {
+                std::vector<uint32_t> h1 = hist; h1.push_back(draft0);
+                std::memcpy(H_cur.data(), H1, (size_t)hc_dim * 4);
+                pred1 = compute_greedy_next_fast(rep_penalty, h1);
+            } else {
+                pred1 = 0;
+            }
+            return;
+        }
+        alignas(64) float x0[2048], x1[2048];
+        std::memcpy(H_cur.data(), H0, (size_t)hc_dim * 4);
+        hc_mix(out_hc_norm, out_hc_down, out_hc_up, nullptr);
+        std::memcpy(x0, x_in.data(), (size_t)D * 4);
+        std::vector<int> c0;
+        lm_pq.screen_candidates(x0, lm_top_k, n_threads, c0);
+
+        const size_t rb = output_w.row_bytes();
+        const uint8_t* base = output_w.ram_ptr;
+        const uint8_t tt = output_w.type;
+        auto score_cands = [&](const float* xv, const std::vector<int>& cands, const std::vector<uint32_t>& hvec, uint32_t extra_tok, bool has_extra) -> uint32_t {
+            const int nc = (int)cands.size();
+            const int nt_sc = n_threads;
+            std::vector<float> sc(nc);
+            Q8ActVec qx;
+            if (use_vnni) quantize_x_for_type(tt, xv, D, qx);
+            #pragma omp parallel for schedule(static) num_threads(nt_sc) if(nt_sc > 1)
+            for (int i = 0; i < nc; ++i) {
+                if (i + 2 < nc) _mm_prefetch((const char*)(base + (size_t)cands[i + 2] * rb), _MM_HINT_T0);
+                int v = cands[i];
+                sc[i] = use_vnni ? dot_ggml_row_vnni(tt, base + (size_t)v * rb, D, xv, qx)
+                                 : dot_ggml_row(tt, base + (size_t)v * rb, D, xv);
+            }
+            if (rep_penalty > 1.0001f && (!hvec.empty() || has_extra)) {
+                size_t total_len = hvec.size() + (has_extra ? 1 : 0);
+                size_t st = total_len > 64 ? total_len - 64 : 0;
+                for (int i = 0; i < nc; ++i) {
+                    uint32_t v = (uint32_t)cands[i];
+                    for (size_t j = st; j < hvec.size(); ++j)
+                        if (hvec[j] == v) sc[i] = sc[i] > 0.0f ? sc[i] / rep_penalty : sc[i] * rep_penalty;
+                    if (has_extra && extra_tok == v) sc[i] = sc[i] > 0.0f ? sc[i] / rep_penalty : sc[i] * rep_penalty;
+                }
+            }
+            float mx = -1e30f; int best = cands[0];
+            for (int i = 0; i < nc; ++i) if (sc[i] > mx) { mx = sc[i]; best = cands[i]; }
+            return (uint32_t)best;
+        };
+        pred0 = score_cands(x0, c0, hist, 0, false);
+        if (pred0 == draft0) {
+            std::memcpy(H_cur.data(), H1, (size_t)hc_dim * 4);
+            hc_mix(out_hc_norm, out_hc_down, out_hc_up, nullptr);
+            std::memcpy(x1, x_in.data(), (size_t)D * 4);
+            std::vector<int> c1;
+            lm_pq.screen_candidates(x1, lm_top_k, n_threads, c1);
+            pred1 = score_cands(x1, c1, hist, draft0, true);
+        } else {
+            pred1 = 0;
+        }
+    }
+
     // Batched matvec over B tokens: 4x6 register-blocked AVX-512 VNNI GEMM (1-unpack x 6-token, ~1.5 TOPS on Zen 4!)
     void matvec_tv_batch(const TensorView& tv, const float* __restrict X, int x_stride, float* __restrict Y, int y_stride, int B) const {
         if (B == 1) { matvec_tv(tv, X, Y); return; }
@@ -3521,7 +4832,7 @@ public:
             uint64_t mixed = (h < 8) ? m2 : m3;
             uint64_t row_id = (mixed % (uint64_t)ple_vsizes[h]) + (uint64_t)ple_offsets[h];
             uint8_t raw[72];
-            pread_gguf(ple_table.abs_off + row_id * rb, raw, rb);
+            read_ple_row_cached(row_id, raw);
             dequant_row(ple_table.type, raw, ple_emb + h * 128, 128);
         }
 
@@ -4402,6 +5713,9 @@ public:
         // Shared cross-thread scratch for persistent parallel region
         alignas(64) Q8ActVec qx_sh;
         alignas(64) Q8ActVec qx_h[8];
+        alignas(64) E8ActVec e8_qx;
+        alignas(64) E8ActVec e8_qh[8];
+        alignas(64) float x_fw[2048];
         alignas(64) float qkv_conv[8192];
         alignas(64) float exp_hid[8 * 512];
         alignas(64) float ple_emb[2048];
@@ -4411,7 +5725,7 @@ public:
         int top_e[8]{}; float top_w[8]{};
         int k_act = n_exp_used, n_hit_k = 0;
         float sh_g = 0.0f;
-        const uint8_t *pg[8]{}, *pu[8]{}, *pd[8]{};
+        const uint8_t *pg[8]{}, *pu[8]{}, *pd[8]{}, *pe8[8]{};
         uint8_t exp_miss[8]{};
         int idx_sel[64]{}; int n_idx_sel = -1;
         std::chrono::high_resolution_clock::time_point tp_s;
@@ -4815,10 +6129,22 @@ public:
                     { dc_hc += ms_since(tp_s); }
                 }
 
-                // Parallel MoE Router (256 experts x 2048 across all 16 threads!)
-                #pragma omp for schedule(static)
-                for (int e = 0; e < n_experts; ++e)
-                    r_logits[e] = dot_f32_avx(&l.ffn_gate_inp[(size_t)e * D], x_in.data(), D);
+                // Parallel Q8_0 MoE Router (3.75x less DDR5 + shares qx_sh.qs32 with Shared Expert!)
+                if (use_vnni && !l.ffn_gate_inp_q8.empty()) {
+                    #pragma omp single
+                    { quantize_x_q8_32(x_in.data(), D, qx_sh); }
+                    const uint8_t* rbase = l.ffn_gate_inp_q8.data();
+                    const size_t rrb = (size_t)(D / 32) * 34;
+                    #pragma omp for schedule(static)
+                    for (int g = 0; g < n_experts / 2; ++g) {
+                        int e = g * 2;
+                        dot_ggml_row2_vnni(GT_Q8_0, rbase + (size_t)e * rrb, rbase + (size_t)(e + 1) * rrb, D, x_in.data(), qx_sh, r_logits[e], r_logits[e + 1]);
+                    }
+                } else {
+                    #pragma omp for schedule(static)
+                    for (int e = 0; e < n_experts; ++e)
+                        r_logits[e] = dot_f32_avx(&l.ffn_gate_inp[(size_t)e * D], x_in.data(), D);
+                }
 
                 #pragma omp single
                 {
@@ -4855,24 +6181,40 @@ public:
                     ++moe_calls;
 
                     // Launch Async OVERLAPPED NVMe prefetch via Per-Layer Zipf Cache BEFORE Shared Expert!
-                    prefetch_experts_async(li, l, top_e, k_act, pg, pu, pd, io_batch[0], 0, true, nullptr, exp_miss);
-                    // Partition RAM-cached hits [0..n_hit_k-1] before SSD-DMA misses [n_hit_k..k_act-1] for zero-stall overlap!
-                    n_hit_k = 0;
-                    for (int k = 0; k < k_act; ++k) {
-                        if (!exp_miss[k]) {
-                            if (k != n_hit_k) {
-                                std::swap(top_e[k], top_e[n_hit_k]); std::swap(top_w[k], top_w[n_hit_k]);
-                                std::swap(pg[k], pg[n_hit_k]); std::swap(pu[k], pu[n_hit_k]); std::swap(pd[k], pd[n_hit_k]);
-                                std::swap(exp_miss[k], exp_miss[n_hit_k]);
+                    if (use_e8_moe) {
+                        prefetch_e8_experts_async(li, top_e, k_act, pe8, io_batch[0], 0, true, nullptr, exp_miss);
+                        n_hit_k = 0;
+                        for (int k = 0; k < k_act; ++k) {
+                            if (!exp_miss[k]) {
+                                if (k != n_hit_k) {
+                                    std::swap(top_e[k], top_e[n_hit_k]); std::swap(top_w[k], top_w[n_hit_k]);
+                                    std::swap(pe8[k], pe8[n_hit_k]); std::swap(exp_miss[k], exp_miss[n_hit_k]);
+                                }
+                                ++n_hit_k;
                             }
-                            ++n_hit_k;
+                        }
+                        fwht_128_cpu(x_in.data(), &e8_inv_vb[(size_t)li * D], x_fw, D);
+                        quantize_x_e8(x_fw, D, e8_qx);
+                    } else {
+                        prefetch_experts_async(li, l, top_e, k_act, pg, pu, pd, io_batch[0], 0, true, nullptr, exp_miss);
+                        // Partition RAM-cached hits [0..n_hit_k-1] before SSD-DMA misses [n_hit_k..k_act-1] for zero-stall overlap!
+                        n_hit_k = 0;
+                        for (int k = 0; k < k_act; ++k) {
+                            if (!exp_miss[k]) {
+                                if (k != n_hit_k) {
+                                    std::swap(top_e[k], top_e[n_hit_k]); std::swap(top_w[k], top_w[n_hit_k]);
+                                    std::swap(pg[k], pg[n_hit_k]); std::swap(pu[k], pu[n_hit_k]); std::swap(pd[k], pd[n_hit_k]);
+                                    std::swap(exp_miss[k], exp_miss[n_hit_k]);
+                                }
+                                ++n_hit_k;
+                            }
                         }
                     }
                     sh_g = sigmoid_f(dot_f32_avx(l.ffn_gate_inp_shexp.data(), x_in.data(), D));
                     // Quantize x_in ONCE for BOTH Shared Expert (gate+up) AND all k_act Routed Experts (gate+up)!
                     quantize_x_q8_k(x_in.data(), D, qx_sh);
                     if (l.ffn_gate_shexp.type == GT_Q8_0 || l.ffn_up_shexp.type == GT_Q8_0 ||
-                        l.ffn_gate_exps.type == GT_Q8_0 || l.ffn_up_exps.type == GT_Q8_0)
+                        (!use_e8_moe && (l.ffn_gate_exps.type == GT_Q8_0 || l.ffn_up_exps.type == GT_Q8_0)))
                         quantize_x_q8_32(x_in.data(), D, qx_sh);
                     if (profile_mode) tp_s = clk();
                 }
@@ -4915,6 +6257,61 @@ public:
                     if (profile_mode) { dc_moe_sh += ms_since(tp_s); tp_s = clk(); }
                 }
                 // RAM-HIT-FIRST ASYNC NVMe OVERLAP: compute ALL n_hit_k RAM-cached experts while NVMe DMA completes!
+                if (use_e8_moe) {
+                    const uint32_t* lut32 = e8_lut32.data();
+                    auto run_e8_range = [&](int k0, int k1) {
+                        if (k0 >= k1) return;
+                        const int cnt_k = k1 - k0;
+                        const int np = (cnt_k * moe_ffn) / 2;
+                        #pragma omp for schedule(static)
+                        for (int gp = 0; gp < np; ++gp) {
+                            int idx = gp * 2;
+                            int k = k0 + idx / moe_ffn, m = idx % moe_ffn;
+                            const uint8_t* eb = pe8[k];
+                            const uint16_t* gi = (const uint16_t*)(eb + 0)      + (size_t)m * (D >> 3);
+                            const uint16_t* gs = (const uint16_t*)(eb + 262144) + (size_t)m * (D >> 6);
+                            const uint16_t* ui = (const uint16_t*)(eb + 294912) + (size_t)m * (D >> 3);
+                            const uint16_t* us = (const uint16_t*)(eb + 557056) + (size_t)m * (D >> 6);
+                            float g0, g1, u0, u1;
+                            if (use_vnni) {
+                                dot_e8_row2_vnni(gi, gs, gi + (D >> 3), gs + (D >> 6), D, e8_qx, lut32, g0, g1);
+                                dot_e8_row2_vnni(ui, us, ui + (D >> 3), us + (D >> 6), D, e8_qx, lut32, u0, u1);
+                            } else {
+                                g0 = dot_e8_row_f32(gi, gs, D, x_fw, lut32); g1 = dot_e8_row_f32(gi + (D >> 3), gs + (D >> 6), D, x_fw, lut32);
+                                u0 = dot_e8_row_f32(ui, us, D, x_fw, lut32); u1 = dot_e8_row_f32(ui + (D >> 3), us + (D >> 6), D, x_fw, lut32);
+                            }
+                            exp_hid[k * moe_ffn + m]     = silu_f(g0) * u0;
+                            exp_hid[k * moe_ffn + m + 1] = silu_f(g1) * u1;
+                        }
+                        #pragma omp for schedule(static)
+                        for (int k = k0; k < k1; ++k) {
+                            fwht_128_cpu(&exp_hid[k * moe_ffn], nullptr, &exp_hid[k * moe_ffn], moe_ffn);
+                            if (use_vnni) quantize_x_e8(&exp_hid[k * moe_ffn], moe_ffn, e8_qh[k]);
+                        }
+                        // 64-Row Contiguous Tiled Down-Proj: 8 KB sequential DDR5 stream per expert -> 100% prefetcher hit!
+                        #pragma omp for schedule(static)
+                        for (int db = 0; db < D; db += 64) {
+                            for (int k = k0; k < k1; ++k) {
+                                const uint8_t* eb = pe8[k];
+                                const uint16_t* di_base = (const uint16_t*)(eb + 589824);
+                                const uint16_t* ds_base = (const uint16_t*)(eb + 851968);
+                                const float wk = top_w[k];
+                                for (int d = db; d < db + 64; ++d) {
+                                    float v = use_vnni
+                                        ? dot_e8_row_vnni(di_base + (size_t)d * (moe_ffn >> 3), ds_base + (size_t)d * (moe_ffn >> 6), moe_ffn, e8_qh[k], lut32)
+                                        : dot_e8_row_f32(di_base + (size_t)d * (moe_ffn >> 3), ds_base + (size_t)d * (moe_ffn >> 6), moe_ffn, &exp_hid[k * moe_ffn], lut32);
+                                    y_out[d] += wk * v;
+                                }
+                            }
+                        }
+                    };
+                    run_e8_range(0, n_hit_k);
+                    if (n_hit_k < k_act) {
+                        #pragma omp single
+                        { e8_wait_and_remap(io_batch[0], pe8 + n_hit_k, exp_miss + n_hit_k, k_act - n_hit_k); }
+                        run_e8_range(n_hit_k, k_act);
+                    }
+                } else {
                 const uint8_t tg = l.ffn_gate_exps.type, tu = l.ffn_up_exps.type, td = l.ffn_down_exps.type;
                 const size_t rbg = l.ffn_gate_exps.row_bytes(), rbu = l.ffn_up_exps.row_bytes(), rbd = l.ffn_down_exps.row_bytes();
                 auto run_exp_range = [&](int k0, int k1) {
@@ -4967,6 +6364,7 @@ public:
                     #pragma omp single
                     { io_batch[0].wait_all(); }
                     run_exp_range(n_hit_k, k_act);
+                }
                 }
                 if (profile_mode) {
                     #pragma omp single
@@ -5479,9 +6877,28 @@ public:
             // 4-Token Batched Parallel MoE Router FIRST -> immediately launch batch-0 Async NVMe DMA BEFORE Shared Expert!
             auto tpe_r = clk();
             std::vector<float> r_all((size_t)T * n_experts);
-            #pragma omp parallel for schedule(static) num_threads(n_threads) if(n_threads > 1)
-            for (int e = 0; e < n_experts; ++e)
-                dot_f32_row_batch(&l.ffn_gate_inp[(size_t)e * D], D, xb.data(), D, T, r_all.data(), n_experts, e);
+            if (use_vnni && !l.ffn_gate_inp_q8.empty()) {
+                const uint8_t* rbase = l.ffn_gate_inp_q8.data();
+                const size_t rrb = (size_t)(D / 32) * 34;
+                if (T >= 4) {
+                    Q8GemmX Xq_r; Xq_r.pack(xb.data(), D, T, D, n_threads);
+                    vnni_gemm_raw(GT_Q8_0, rbase, rrb, n_experts, D, Xq_r, r_all.data(), n_experts, n_threads);
+                } else {
+                    Q8ActVec qxr[4];
+                    for (int t = 0; t < T; ++t) quantize_x_q8_32(&xb[(size_t)t * D], D, qxr[t]);
+                    const Q8ActVec* qp[4]; for (int t = 0; t < T; ++t) qp[t] = &qxr[t];
+                    #pragma omp parallel for schedule(static) num_threads(n_threads) if(n_threads > 1)
+                    for (int e = 0; e < n_experts; ++e) {
+                        float out[4];
+                        dot_ggml_row_multi_vnni(GT_Q8_0, rbase + (size_t)e * rrb, D, xb.data(), D, qp, T, out);
+                        for (int t = 0; t < T; ++t) r_all[(size_t)t * n_experts + e] = out[t];
+                    }
+                }
+            } else {
+                #pragma omp parallel for schedule(static) num_threads(n_threads) if(n_threads > 1)
+                for (int e = 0; e < n_experts; ++e)
+                    dot_f32_row_batch(&l.ffn_gate_inp[(size_t)e * D], D, xb.data(), D, T, r_all.data(), n_experts, e);
+            }
             std::vector<int> tok_e((size_t)T * n_exp_used);
             std::vector<float> tok_w((size_t)T * n_exp_used);
             std::vector<int> tok_k(T, n_exp_used);
@@ -5547,17 +6964,26 @@ public:
             const int nt_use = std::max(1, n_threads);
             const int batch_step = moe_all_in_ram ? n_act : 32;
             const int n_batches = (n_act + batch_step - 1) / batch_step;
-            std::vector<const uint8_t*> pg_db[2], pu_db[2], pd_db[2];
+            std::vector<const uint8_t*> pg_db[2], pu_db[2], pd_db[2], pe8_db[2];
+            std::vector<uint8_t> e8_miss_db[2];
             auto kick_batch = [&](int b_idx) {
                 int slot = b_idx & 1;
                 int a0 = b_idx * batch_step;
                 int ab = std::min(batch_step, n_act - a0);
-                pg_db[slot].resize(ab); pu_db[slot].resize(ab); pd_db[slot].resize(ab);
                 int hcnt[64];
                 if (!moe_all_in_ram) for (int k = 0; k < ab; ++k) hcnt[k] = (int)exp_toks[active_e[a0 + k]].size();
-                bool admit = (!moe_all_in_ram) && (a0 < layer_caches[li].cap);
-                prefetch_experts_async(li, l, active_e.data() + a0, ab, pg_db[slot].data(), pu_db[slot].data(), pd_db[slot].data(),
-                                       io_batch[slot], slot, admit, moe_all_in_ram ? nullptr : hcnt);
+                if (use_e8_moe) {
+                    pe8_db[slot].resize(ab);
+                    e8_miss_db[slot].resize(ab);
+                    bool admit = (!e8_all_in_ram) && (a0 < e8_caches[li].cap);
+                    prefetch_e8_experts_async(li, active_e.data() + a0, ab, pe8_db[slot].data(),
+                                              io_batch[slot], slot, admit, e8_all_in_ram ? nullptr : hcnt, e8_miss_db[slot].data());
+                } else {
+                    pg_db[slot].resize(ab); pu_db[slot].resize(ab); pd_db[slot].resize(ab);
+                    bool admit = (!moe_all_in_ram) && (a0 < layer_caches[li].cap);
+                    prefetch_experts_async(li, l, active_e.data() + a0, ab, pg_db[slot].data(), pu_db[slot].data(), pd_db[slot].data(),
+                                           io_batch[slot], slot, admit, moe_all_in_ram ? nullptr : hcnt);
+                }
             };
             if (n_batches > 0) kick_batch(0); // NVMe DMA for batch 0 now overlaps with Shared Expert + Xq_all pack!
             if (profile_mode) pf_moe_exp += ms_since(tpe_r);
@@ -5585,17 +7011,124 @@ public:
             const uint8_t tg = l.ffn_gate_exps.type, tu = l.ffn_up_exps.type, td = l.ffn_down_exps.type;
             const size_t rbg = l.ffn_gate_exps.row_bytes(), rbu = l.ffn_up_exps.row_bytes(), rbd = l.ffn_down_exps.row_bytes();
 
-            // Pre-pack all T tokens ONCE into Q8GemmX (eliminates 256x redundant quantizations per layer!)
+            // Pre-pack all T tokens ONCE into Q8GemmX OR E8ActVec[T] (eliminates 256x redundant quantizations per layer!)
             Q8GemmX Xq_all;
-            if (use_vnni) Xq_all.pack(xb.data(), D, T, D, n_threads);
+            std::vector<E8ActVec> Xq_e8_all;
+            std::vector<float> xb_fw_all;
+            if (use_e8_moe) {
+                xb_fw_all.resize((size_t)T * D);
+                if (use_vnni) Xq_e8_all.resize((size_t)T);
+                const float* ivb = &e8_inv_vb[(size_t)li * D];
+                #pragma omp parallel for schedule(static) num_threads(nt_use) if(nt_use > 1 && T >= 8)
+                for (int t = 0; t < T; ++t) {
+                    fwht_128_cpu(&xb[(size_t)t * D], ivb, &xb_fw_all[(size_t)t * D], D);
+                    if (use_vnni) quantize_x_e8(&xb_fw_all[(size_t)t * D], D, Xq_e8_all[t]);
+                }
+            } else if (use_vnni) {
+                Xq_all.pack(xb.data(), D, T, D, n_threads);
+            }
 
             // DOUBLE-BUFFERED ASYNC OVERLAPPED NVMe STREAMING + ZERO-POLLUTION ZIPF CACHE ADMISSION!
             for (int b_idx = 0; b_idx < n_batches; ++b_idx) {
                 int slot = b_idx & 1;
                 int a0 = b_idx * batch_step;
                 int ab = std::min(batch_step, n_act - a0);
-                io_batch[slot].wait_all();
+                if (use_e8_moe) e8_wait_and_remap(io_batch[slot], pe8_db[slot].data(), e8_miss_db[slot].data(), ab);
+                else            io_batch[slot].wait_all();
                 if (b_idx + 1 < n_batches) kick_batch(b_idx + 1); // Overlap next 32 experts' NVMe DMA with CPU VNNI!
+                if (use_e8_moe) {
+                    const uint8_t** pe8 = pe8_db[slot].data();
+                    const uint32_t* lut32 = e8_lut32.data();
+                    #pragma omp parallel num_threads(nt_use) if(nt_use > 1 && ab >= 4)
+                    {
+                        std::vector<float> ge, ue, he, oe;
+                        std::vector<E8ActVec> x_loc, h_loc;
+                        #pragma omp for schedule(dynamic, 1)
+                        for (int bi = 0; bi < ab; ++bi) {
+                            const auto& lst = exp_toks[active_e[a0 + bi]];
+                            int K = (int)lst.size();
+                            const uint8_t* eb = pe8[bi];
+                            const uint16_t* gi = (const uint16_t*)(eb + 0);
+                            const uint16_t* gs = (const uint16_t*)(eb + 262144);
+                            const uint16_t* ui = (const uint16_t*)(eb + 294912);
+                            const uint16_t* us = (const uint16_t*)(eb + 557056);
+                            const uint16_t* di = (const uint16_t*)(eb + 589824);
+                            const uint16_t* ds = (const uint16_t*)(eb + 851968);
+                            he.resize((size_t)K * moe_ffn);
+                            oe.resize((size_t)K * D);
+                            if (use_vnni && K >= 4) {
+                                ge.resize((size_t)K * moe_ffn); ue.resize((size_t)K * moe_ffn);
+                                x_loc.resize((size_t)K); h_loc.resize((size_t)K);
+                                for (int k = 0; k < K; ++k) x_loc[k] = Xq_e8_all[lst[k].first];
+                                e8_gemm_raw(gi, gs, moe_ffn, D, x_loc.data(), K, lut32, ge.data(), moe_ffn);
+                                e8_gemm_raw(ui, us, moe_ffn, D, x_loc.data(), K, lut32, ue.data(), moe_ffn);
+#ifdef __AVX512F__
+                                int n_hm = K * moe_ffn;
+                                for (int i = 0; i < n_hm; i += 16)
+                                    _mm512_storeu_ps(&he[i], _mm512_mul_ps(silu_ps_avx512(_mm512_loadu_ps(&ge[i])), _mm512_loadu_ps(&ue[i])));
+#else
+                                for (int i = 0; i < K * moe_ffn; ++i) he[i] = silu_f(ge[i]) * ue[i];
+#endif
+                                for (int k = 0; k < K; ++k) {
+                                    fwht_128_cpu(&he[(size_t)k * moe_ffn], nullptr, &he[(size_t)k * moe_ffn], moe_ffn);
+                                    quantize_x_e8(&he[(size_t)k * moe_ffn], moe_ffn, h_loc[k]);
+                                }
+                                e8_gemm_raw(di, ds, D, moe_ffn, h_loc.data(), K, lut32, oe.data(), D);
+                            } else if (use_vnni) {
+                                const E8ActVec* xptrs[4];
+                                for (int k = 0; k < K; ++k) xptrs[k] = &Xq_e8_all[lst[k].first];
+                                for (int m = 0; m < moe_ffn; ++m) {
+                                    float gv[4], uv[4];
+                                    dot_e8_row_multi_vnni(gi + (size_t)m * (D >> 3), gs + (size_t)m * (D >> 6), D, xptrs, K, lut32, gv);
+                                    dot_e8_row_multi_vnni(ui + (size_t)m * (D >> 3), us + (size_t)m * (D >> 6), D, xptrs, K, lut32, uv);
+                                    for (int k = 0; k < K; ++k) he[(size_t)k * moe_ffn + m] = silu_f(gv[k]) * uv[k];
+                                }
+                                E8ActVec hq[4]; const E8ActVec* hptrs[4];
+                                for (int k = 0; k < K; ++k) {
+                                    fwht_128_cpu(&he[(size_t)k * moe_ffn], nullptr, &he[(size_t)k * moe_ffn], moe_ffn);
+                                    quantize_x_e8(&he[(size_t)k * moe_ffn], moe_ffn, hq[k]);
+                                    hptrs[k] = &hq[k];
+                                }
+                                for (int d = 0; d < D; ++d) {
+                                    float ov[4];
+                                    dot_e8_row_multi_vnni(di + (size_t)d * (moe_ffn >> 3), ds + (size_t)d * (moe_ffn >> 6), moe_ffn, hptrs, K, lut32, ov);
+                                    for (int k = 0; k < K; ++k) oe[(size_t)k * D + d] = ov[k];
+                                }
+                            } else {
+                                for (int m = 0; m < moe_ffn; ++m) {
+                                    for (int k = 0; k < K; ++k) {
+                                        const float* xk = &xb_fw_all[(size_t)lst[k].first * D];
+                                        float g = dot_e8_row_f32(gi + (size_t)m * (D >> 3), gs + (size_t)m * (D >> 6), D, xk, lut32);
+                                        float u = dot_e8_row_f32(ui + (size_t)m * (D >> 3), us + (size_t)m * (D >> 6), D, xk, lut32);
+                                        he[(size_t)k * moe_ffn + m] = silu_f(g) * u;
+                                    }
+                                }
+                                for (int k = 0; k < K; ++k) fwht_128_cpu(&he[(size_t)k * moe_ffn], nullptr, &he[(size_t)k * moe_ffn], moe_ffn);
+                                for (int d = 0; d < D; ++d) {
+                                    for (int k = 0; k < K; ++k)
+                                        oe[(size_t)k * D + d] = dot_e8_row_f32(di + (size_t)d * (moe_ffn >> 3), ds + (size_t)d * (moe_ffn >> 6), moe_ffn, &he[(size_t)k * moe_ffn], lut32);
+                                }
+                            }
+                            for (int k = 0; k < K; ++k) {
+                                int ti = lst[k].first;
+                                float w = lst[k].second;
+                                float* yt = &yb[(size_t)ti * D];
+                                const float* ok = &oe[(size_t)k * D];
+                                int st_id = ti & 63;
+                                while (stripe_locks[st_id].test_and_set(std::memory_order_acquire)) {}
+#ifdef __AVX512F__
+                                __m512 vw = _mm512_set1_ps(w);
+                                for (int d = 0; d < D; d += 16)
+                                    _mm512_storeu_ps(yt + d, _mm512_fmadd_ps(vw, _mm512_loadu_ps(ok + d), _mm512_loadu_ps(yt + d)));
+#else
+                                for (int d = 0; d < D; ++d) yt[d] += w * ok[d];
+#endif
+                                stripe_locks[st_id].clear(std::memory_order_release);
+                            }
+                        }
+                    }
+                    continue;
+                }
                 const uint8_t** pg = pg_db[slot].data();
                 const uint8_t** pu = pu_db[slot].data();
                 const uint8_t** pd = pd_db[slot].data();
@@ -5802,6 +7335,7 @@ public:
     // =========================================================================
     struct SpecCommitState {
         int B = 0;
+        bool optimistic_b2 = false;
         uint32_t toks[6]{};
         int ple_li = -1;
         std::vector<float> ple_gv_n; // [B * 8192]
@@ -5810,6 +7344,8 @@ public:
         std::vector<std::vector<float>> gdn_kn;   // [32 * B * 128]
         std::vector<std::vector<float>> gdn_err;  // [32 * B * 128]
         std::vector<std::vector<float>> gdn_lam;  // [32 * B]
+        // Rare exact backup for heads where lam[1] < 0.05f under optimistic_b2!
+        std::vector<std::pair<int, std::vector<float>>> gdn_m1_backup;
         // Attention layers [n_layers]
         std::vector<std::vector<float>> att_k;    // [B * 512]
         std::vector<std::vector<float>> att_v;    // [B * 512]
@@ -5818,7 +7354,7 @@ public:
 
     inline void matvec_tv_multi_in_omp(
         const TensorView& tv, const float* __restrict X, int x_stride,
-        const Q8ActVec* __restrict qx, int B, float* __restrict Y, int y_stride
+        const Q8ActVec* __restrict qx, int B, float* __restrict Y, int y_stride, bool no_wait = false
     ) const {
         const int rows = (int)tv.d1, cols = (int)tv.d0;
         const size_t rb = tv.row_bytes();
@@ -5827,6 +7363,17 @@ public:
         if (use_vnni && (tt == GT_Q8_0 || tt == GT_Q4_K || tt == GT_Q5_K || tt == GT_Q6_K || tt == GT_Q2_K)) {
             if (B == 2) {
                 const int r2 = rows >> 1;
+                if (no_wait && !(rows & 1)) {
+                    #pragma omp for schedule(static) nowait
+                    for (int g = 0; g < r2; ++g) {
+                        int i = g * 2;
+                        float y00, y01, y10, y11;
+                        dot_ggml_row2_b2_vnni(tt, base + (size_t)i * rb, base + (size_t)(i + 1) * rb, cols, X, x_stride, qx[0], qx[1], y00, y01, y10, y11);
+                        Y[i] = y00; Y[y_stride + i] = y01;
+                        Y[i + 1] = y10; Y[y_stride + i + 1] = y11;
+                    }
+                    return;
+                }
                 #pragma omp for schedule(static)
                 for (int g = 0; g < r2; ++g) {
                     int i = g * 2;
@@ -5847,6 +7394,15 @@ public:
             }
             const Q8ActVec* qptrs[6];
             for (int t = 0; t < B; ++t) qptrs[t] = &qx[t];
+            if (no_wait) {
+                #pragma omp for schedule(static) nowait
+                for (int i = 0; i < rows; ++i) {
+                    float out[6];
+                    dot_ggml_row_multi_vnni(tt, base + (size_t)i * rb, cols, X, x_stride, qptrs, B, out);
+                    for (int t = 0; t < B; ++t) Y[(size_t)t * y_stride + i] = out[t];
+                }
+                return;
+            }
             #pragma omp for schedule(static)
             for (int i = 0; i < rows; ++i) {
                 float out[6];
@@ -5862,12 +7418,17 @@ public:
         }
     }
 
-    // Zero-mutation batched forward pass for B in [2..6] tokens (reads every weight ONCE from DDR5!)
-    void verify_draft_batch(const uint32_t* toks_v, int B, std::vector<float>& H_out, SpecCommitState& cm) {
+    // Zero-mutation (or Optimistic In-Place B=2!) batched forward pass for B in [2..6] tokens!
+    void verify_draft_batch(const uint32_t* toks_v, int B, std::vector<float>& H_out, SpecCommitState& cm, bool optimistic_commit = false) {
+        auto clk_v = []() { return std::chrono::high_resolution_clock::now(); };
+        auto ms_v  = [](auto t) { return std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now() - t).count(); };
+        auto t_alloc0 = clk_v();
         const int n_trunk = (n_layers == 41) ? 40 : n_layers;
         const int nt_use = std::max(1, n_threads);
         const int pos0 = pos;
-        cm.B = B; cm.ple_li = -1;
+        const bool opt_b2 = (optimistic_commit && B == 2);
+        cm.B = B; cm.ple_li = -1; cm.optimistic_b2 = opt_b2;
+        cm.gdn_m1_backup.clear();
         for (int t = 0; t < B; ++t) cm.toks[t] = toks_v[t];
         if ((int)cm.gdn_qkvz.size() < n_trunk) {
             cm.gdn_qkvz.resize(n_trunk); cm.gdn_kn.resize(n_trunk); cm.gdn_err.resize(n_trunk); cm.gdn_lam.resize(n_trunk);
@@ -5882,40 +7443,49 @@ public:
                 std::memcpy(&H_out[(size_t)t * hc_dim + (size_t)c * D], emb0, (size_t)D * 4);
         }
 
-        std::vector<float> Hn((size_t)B * hc_dim), di_b((size_t)B * (hc_lr + hc_count)), up_b((size_t)B * hc_dim);
-        std::vector<float> xb((size_t)B * D), yb((size_t)B * D), inj_b((size_t)B * hc_count);
-        std::vector<float> qkvz_b((size_t)B * 12288), qkv_conv_b((size_t)B * 8192), ba_b((size_t)B * 64), ssm_o_b((size_t)B * 4096);
-        std::vector<float> qg_b((size_t)B * n_heads * head_dim * 2), k_b((size_t)B * n_kv_heads * head_dim);
-        std::vector<float> v_b((size_t)B * n_kv_heads * head_dim), ao_b((size_t)B * n_heads * head_dim);
-        std::vector<float> sh_g_b((size_t)B * shared_ffn), sh_u_b((size_t)B * shared_ffn);
-        std::vector<float> r_all((size_t)B * n_experts);
-        std::vector<float> ple_embs((size_t)B * 2048), ple_pk((size_t)B * hc_dim), ple_pv((size_t)B * D);
+        vscr.ensure(B, D, hc_dim, hc_lr, hc_count, n_heads, n_kv_heads, head_dim, shared_ffn, n_experts, moe_ffn, use_e8_moe);
+        auto& Hn = vscr.Hn; auto& di_b = vscr.di_b; auto& up_b = vscr.up_b;
+        auto& xb = vscr.xb; auto& yb = vscr.yb; auto& inj_b = vscr.inj_b;
+        auto& qkvz_b = vscr.qkvz_b; auto& qkv_conv_b = vscr.qkv_conv_b; auto& ba_b = vscr.ba_b; auto& ssm_o_b = vscr.ssm_o_b;
+        auto& qg_b = vscr.qg_b; auto& k_b = vscr.k_b; auto& v_b = vscr.v_b; auto& ao_b = vscr.ao_b;
+        auto& sh_g_b = vscr.sh_g_b; auto& sh_u_b = vscr.sh_u_b; auto& r_all = vscr.r_all;
+        auto& ple_embs = vscr.ple_embs; auto& ple_pk = vscr.ple_pk; auto& ple_pv = vscr.ple_pv;
         uint64_t ple_rids[6 * 16]{};
+        uint8_t  ple_raw_buf[6 * 16][72]{};
+        uint8_t  ple_miss_f[6 * 16]{};
 
         alignas(64) Q8ActVec qx[6];
         alignas(64) Q8ActVec qx_e[6];
+        alignas(64) E8ActVec e8_qx[6];
+        alignas(64) float xb_fw[6 * 2048];
         int uniq_e[48]{}, n_uniq = 0, n_hit_u = 0;
         int e_tok_cnt[48]{}, e_tok_id[48][6]{};
         float e_tok_w[48][6]{};
-        const uint8_t *pg_u[48]{}, *pu_u[48]{}, *pd_u[48]{};
+        const uint8_t *pg_u[48]{}, *pu_u[48]{}, *pd_u[48]{}, *pe8_u[48]{};
         uint8_t u_miss[48]{};
         float sh_g_v[6]{};
-        std::vector<float> exp_hid_vec((size_t)48 * B * moe_ffn);
-        std::vector<Q8ActVec> qx_exp_h((size_t)48 * B);
+        auto& exp_hid_vec = vscr.exp_hid_vec;
+        auto& qx_exp_h = vscr.qx_exp_h;
+        auto& e8_qh_exp = vscr.e8_qh_exp;
+        if (profile_mode) dc_alloc += ms_v(t_alloc0);
 
         #pragma omp parallel num_threads(nt_use) if(nt_use > 1)
         {
+            const bool is_prof = profile_mode && (omp_get_thread_num() == 0);
+            auto t_st = clk_v();
             for (int li = 0; li < n_trunk; ++li) {
                 const auto& l = layers[li];
-                const auto& st = states[li];
+                auto& st = states[li];
 
-                // Optional PLE Layer 1 (zero mutation of st.ple_conv_buf / ple_hist!)
+                // Optional PLE Layer 1 (zero mutation of st.ple_conv_buf / ple_hist! + QD=32 Async OVERLAPPED NVMe!)
                 if (l.has_ple) {
+                    if (is_prof) t_st = clk_v();
                     #pragma omp single
                     {
                         cm.ple_li = li;
                         cm.ple_gv_n.resize((size_t)B * hc_dim);
                         int64_t ph[3] = {ple_hist[0], ple_hist[1], ple_hist[2]};
+                        const size_t prb = ple_table.row_bytes();
                         for (int t = 0; t < B; ++t) {
                             int cp = pos0 + t;
                             int64_t t0 = (int64_t)toks_v[t];
@@ -5924,16 +7494,39 @@ public:
                             ph[2] = ph[1]; ph[1] = ph[0]; ph[0] = t0;
                             uint64_t m2 = ((uint64_t)t0 * (uint64_t)ple_mult[0]) ^ ((uint64_t)t1 * (uint64_t)ple_mult[1]);
                             uint64_t m3 = m2 ^ ((uint64_t)t2 * (uint64_t)ple_mult[2]);
-                            for (int h = 0; h < 16; ++h)
-                                ple_rids[t * 16 + h] = (((h < 8) ? m2 : m3) % (uint64_t)ple_vsizes[h]) + (uint64_t)ple_offsets[h];
+                            for (int h = 0; h < 16; ++h) {
+                                int idx = t * 16 + h;
+                                uint64_t rid = (((h < 8) ? m2 : m3) % (uint64_t)ple_vsizes[h]) + (uint64_t)ple_offsets[h];
+                                ple_rids[idx] = rid;
+                                uint64_t slot = (rid * 11400714819323198485ull) >> 46;
+                                if (!ple_cache.empty() && ple_cache[slot].tag == rid) {
+                                    std::memcpy(ple_raw_buf[idx], ple_cache[slot].raw, prb);
+                                    ple_miss_f[idx] = 0;
+                                } else {
+                                    ple_miss_f[idx] = 1;
+#ifdef _WIN32
+                                    io_batch[0].issue(gguf_async_h, gguf_h, ple_table.abs_off + rid * prb, ple_raw_buf[idx], prb);
+#else
+                                    pread_gguf(ple_table.abs_off + rid * prb, ple_raw_buf[idx], prb);
+#endif
+                                }
+                            }
+                        }
+                        io_batch[0].wait_all();
+                        if (!ple_cache.empty()) {
+                            for (int idx = 0; idx < B * 16; ++idx) {
+                                if (ple_miss_f[idx]) {
+                                    uint64_t rid = ple_rids[idx];
+                                    uint64_t slot = (rid * 11400714819323198485ull) >> 46;
+                                    ple_cache[slot].tag = rid;
+                                    std::memcpy(ple_cache[slot].raw, ple_raw_buf[idx], prb);
+                                }
+                            }
                         }
                     }
-                    const size_t prb = ple_table.row_bytes();
                     #pragma omp for schedule(static)
                     for (int idx = 0; idx < B * 16; ++idx) {
-                        uint8_t raw[72];
-                        pread_gguf(ple_table.abs_off + ple_rids[idx] * prb, raw, prb);
-                        dequant_row(ple_table.type, raw, &ple_embs[(size_t)idx * 128], 128);
+                        dequant_row(ple_table.type, ple_raw_buf[idx], &ple_embs[(size_t)idx * 128], 128);
                     }
                     #pragma omp for schedule(static)
                     for (int t = 0; t < B; ++t) {
@@ -5978,9 +7571,11 @@ public:
                             }
                         }
                     }
+                    if (is_prof) dc_ple += ms_v(t_st);
                 }
 
                 // 2a. Attention / DeltaNet HC Pre-Mix (B tokens in lockstep!)
+                if (is_prof) t_st = clk_v();
                 #pragma omp for schedule(static)
                 for (int tc = 0; tc < B * hc_count; ++tc) {
                     int t = tc / hc_count, c = tc % hc_count;
@@ -6021,6 +7616,7 @@ public:
                     }
 #endif
                 }
+                if (is_prof) { dc_hc += ms_v(t_st); t_st = clk_v(); }
 
                 if (l.is_recurrent) {
                     #pragma omp single
@@ -6035,8 +7631,9 @@ public:
                         quantize_x_q8_k(&xb[(size_t)t * D], D, qx[t]);
                         if (l.qkv_gate.type == GT_Q8_0 || l.ssm_ba.type == GT_Q8_0) quantize_x_q8_32(&xb[(size_t)t * D], D, qx[t]);
                     }
-                    matvec_tv_multi_in_omp(l.qkv_gate, xb.data(), D, qx, B, qkvz_b.data(), 12288);
+                    matvec_tv_multi_in_omp(l.qkv_gate, xb.data(), D, qx, B, qkvz_b.data(), 12288, true);
                     matvec_tv_multi_in_omp(l.ssm_ba,   xb.data(), D, qx, B, ba_b.data(),   64);
+                    if (is_prof) { dc_gdn_proj += ms_v(t_st); t_st = clk_v(); }
 
                     // Read-only causal conv1d (saves raw qkvz to cm.gdn_qkvz[li] without mutating st.ssm_conv_buf!)
                     const int cpos0 = st.ssm_conv_pos;
@@ -6173,10 +7770,52 @@ public:
                             for (int d = 0; d < 128; ++d) dst[d] = on[d] * sigmoid_f(zt[d]);
 #endif
                         }
+                        // OPTIMISTIC IN-PLACE M0 -> M2 WHILE M0 IS STILL HOT IN L1/L2 CACHE!
+                        // On ~85-95% accepted B=2 steps, commit_draft touches ZERO bytes of ssm_M (0.00 ms)!
+                        if (opt_b2) {
+                            float* Mmut = &st.ssm_M[(size_t)h * 128 * 128];
+                            if (lam[1] < 0.05f) {
+                                // Rare near-zero decay head: save exact M1 for lossless rollback if rejected!
+                                std::vector<float> m1_bk(128 * 128);
+                                float l0 = lam[0];
+                                for (int i = 0; i < 128; ++i) {
+                                    const float* r0 = Mmut + (size_t)i * 128;
+                                    float* r1 = m1_bk.data() + (size_t)i * 128;
+                                    float k0i = kn[0][i];
+                                    for (int j = 0; j < 128; ++j) r1[j] = l0 * r0[j] + k0i * err[0][j];
+                                }
+                                #pragma omp critical
+                                { cm.gdn_m1_backup.emplace_back(li * ssm_v_heads + h, std::move(m1_bk)); }
+                            }
+                            float p2 = lam[0] * lam[1];
+                            alignas(64) float ce0[128];
+                            for (int d = 0; d < 128; ++d) ce0[d] = lam[1] * err[0][d];
+#ifdef __AVX512F__
+                            __m512 vp2 = _mm512_set1_ps(p2);
+                            for (int i = 0; i < 128; ++i) {
+                                float* rowM = Mmut + (size_t)i * 128;
+                                __m512 vk0 = _mm512_set1_ps(kn[0][i]), vk1 = _mm512_set1_ps(kn[1][i]);
+                                for (int d = 0; d < 128; d += 16) {
+                                    __m512 mv = _mm512_mul_ps(_mm512_loadu_ps(rowM + d), vp2);
+                                    mv = _mm512_fmadd_ps(vk0, _mm512_load_ps(ce0 + d), mv);
+                                    mv = _mm512_fmadd_ps(vk1, _mm512_load_ps(err[1] + d), mv);
+                                    _mm512_storeu_ps(rowM + d, mv);
+                                }
+                            }
+#else
+                            for (int i = 0; i < 128; ++i) {
+                                float* rowM = Mmut + (size_t)i * 128;
+                                float k0i = kn[0][i], k1i = kn[1][i];
+                                for (int j = 0; j < 128; ++j) rowM[j] = p2 * rowM[j] + k0i * ce0[j] + k1i * err[1][j];
+                            }
+#endif
+                        }
                     }
+                    if (is_prof) { dc_gdn_scan += ms_v(t_st); t_st = clk_v(); }
                     #pragma omp for schedule(static)
                     for (int t = 0; t < B; ++t) quantize_x_for_type(l.ssm_out.type, &ssm_o_b[(size_t)t * 4096], 4096, qx[t]);
                     matvec_tv_multi_in_omp(l.ssm_out, ssm_o_b.data(), 4096, qx, B, yb.data(), D);
+                    if (is_prof) { dc_gdn_proj += ms_v(t_st); t_st = clk_v(); }
                 } else {
                     #pragma omp single
                     {
@@ -6191,9 +7830,10 @@ public:
                         if (l.attn_q.type == GT_Q8_0 || l.attn_k.type == GT_Q8_0 || l.attn_v.type == GT_Q8_0)
                             quantize_x_q8_32(&xb[(size_t)t * D], D, qx[t]);
                     }
-                    matvec_tv_multi_in_omp(l.attn_q, xb.data(), D, qx, B, qg_b.data(), n_heads * head_dim * 2);
-                    matvec_tv_multi_in_omp(l.attn_k, xb.data(), D, qx, B, k_b.data(),  n_kv_heads * head_dim);
+                    matvec_tv_multi_in_omp(l.attn_q, xb.data(), D, qx, B, qg_b.data(), n_heads * head_dim * 2, true);
+                    matvec_tv_multi_in_omp(l.attn_k, xb.data(), D, qx, B, k_b.data(),  n_kv_heads * head_dim, true);
                     matvec_tv_multi_in_omp(l.attn_v, xb.data(), D, qx, B, v_b.data(),  n_kv_heads * head_dim);
+                    if (is_prof) { dc_attn_proj += ms_v(t_st); t_st = clk_v(); }
 
                     #pragma omp for schedule(static)
                     for (int t = 0; t < B; ++t) {
@@ -6309,12 +7949,14 @@ public:
                         for (int d = 0; d < 256; ++d) dst[d] = out_h[d] * sigmoid_f(gate[d]);
 #endif
                     }
+                    if (is_prof) { dc_attn_bh += ms_v(t_st); t_st = clk_v(); }
                     #pragma omp for schedule(static)
                     for (int t = 0; t < B; ++t) quantize_x_for_type(l.attn_o.type, &ao_b[(size_t)t * n_heads * head_dim], n_heads * head_dim, qx[t]);
                     matvec_tv_multi_in_omp(l.attn_o, ao_b.data(), n_heads * head_dim, qx, B, yb.data(), D);
+                    if (is_prof) { dc_attn_proj += ms_v(t_st); t_st = clk_v(); }
                 }
 
-                // Inject attention/DeltaNet output back into 4-stream HC residual
+                // FUSED HC Residual Inject + MoE FFN RMSNorm (saves 40 OpenMP barriers/call + L1 reuse!)
                 #pragma omp for schedule(static)
                 for (int tc = 0; tc < B * hc_count; ++tc) {
                     int t = tc / hc_count, c = tc % hc_count;
@@ -6328,13 +7970,7 @@ public:
 #else
                     for (int d = 0; d < D; ++d) hc[d] += yt[d] * w;
 #endif
-                }
-
-                // 2b. MoE FFN HC Pre-Mix (B tokens in lockstep!)
-                #pragma omp for schedule(static)
-                for (int tc = 0; tc < B * hc_count; ++tc) {
-                    int t = tc / hc_count, c = tc % hc_count;
-                    rms_norm(&H_out[(size_t)t * hc_dim + (size_t)c * D], &l.hc_ffn_norm[(size_t)c * D], &Hn[(size_t)t * hc_dim + (size_t)c * D], D, rms_eps);
+                    rms_norm(hc, &l.hc_ffn_norm[(size_t)c * D], &Hn[(size_t)t * hc_dim + (size_t)c * D], D, rms_eps);
                 }
                 #pragma omp for schedule(static)
                 for (int t = 0; t < B; ++t) quantize_x_for_type(l.hc_ffn_di.type, &Hn[(size_t)t * hc_dim], hc_dim, qx[t]);
@@ -6372,10 +8008,47 @@ public:
 #endif
                 }
 
-                // Parallel MoE Router across all 256 experts x B tokens + Shared Expert + Grouped Routed Experts!
+                // Parallel Q8_0 MoE Router (3.75x less DDR5!) + shared quantization for Router, Shared Expert & E8!
+                if (is_prof) { dc_hc += ms_v(t_st); t_st = clk_v(); }
                 #pragma omp for schedule(static)
-                for (int e = 0; e < n_experts; ++e)
-                    dot_f32_row_batch(&l.ffn_gate_inp[(size_t)e * D], D, xb.data(), D, B, r_all.data(), n_experts, e);
+                for (int t = 0; t < B; ++t) {
+                    if (use_vnni) {
+                        quantize_x_q8_32(&xb[(size_t)t * D], D, qx[t]);
+                        if (l.ffn_gate_shexp.type != GT_Q8_0 || l.ffn_up_shexp.type != GT_Q8_0 ||
+                            (!use_e8_moe && (l.ffn_gate_exps.type != GT_Q8_0 || l.ffn_up_exps.type != GT_Q8_0)))
+                            quantize_x_q8_k(&xb[(size_t)t * D], D, qx[t]);
+                    }
+                    if (use_e8_moe) {
+                        fwht_128_cpu(&xb[(size_t)t * D], &e8_inv_vb[(size_t)li * D], &xb_fw[(size_t)t * D], D);
+                        if (use_vnni) quantize_x_e8(&xb_fw[(size_t)t * D], D, e8_qx[t]);
+                    }
+                }
+                if (use_vnni && !l.ffn_gate_inp_q8.empty()) {
+                    const uint8_t* rbase = l.ffn_gate_inp_q8.data();
+                    const size_t rrb = (size_t)(D / 32) * 34;
+                    if (B == 2) {
+                        #pragma omp for schedule(static)
+                        for (int g = 0; g < n_experts / 2; ++g) {
+                            int e = g * 2;
+                            float y00, y01, y10, y11;
+                            dot_ggml_row2_b2_vnni(GT_Q8_0, rbase + (size_t)e * rrb, rbase + (size_t)(e + 1) * rrb, D, xb.data(), D, qx[0], qx[1], y00, y01, y10, y11);
+                            r_all[e] = y00; r_all[n_experts + e] = y01;
+                            r_all[e + 1] = y10; r_all[n_experts + e + 1] = y11;
+                        }
+                    } else {
+                        const Q8ActVec* qptrs[6]; for (int t = 0; t < B; ++t) qptrs[t] = &qx[t];
+                        #pragma omp for schedule(static)
+                        for (int e = 0; e < n_experts; ++e) {
+                            float out[6];
+                            dot_ggml_row_multi_vnni(GT_Q8_0, rbase + (size_t)e * rrb, D, xb.data(), D, qptrs, B, out);
+                            for (int t = 0; t < B; ++t) r_all[(size_t)t * n_experts + e] = out[t];
+                        }
+                    }
+                } else {
+                    #pragma omp for schedule(static)
+                    for (int e = 0; e < n_experts; ++e)
+                        dot_f32_row_batch(&l.ffn_gate_inp[(size_t)e * D], D, xb.data(), D, B, r_all.data(), n_experts, e);
+                }
 
                 #pragma omp single
                 {
@@ -6420,49 +8093,211 @@ public:
                         sh_g_v[t] = sigmoid_f(dot_f32_avx(l.ffn_gate_inp_shexp.data(), &xb[(size_t)t * D], D));
                     }
                     // Launch ASYNC PARALLEL QD=N NVMe Prefetch for ALL unique experts BEFORE Shared Expert!
-                    prefetch_experts_async(li, l, uniq_e, n_uniq, pg_u, pu_u, pd_u, io_batch[0], 0, true, nullptr, u_miss);
-                    // Partition RAM-cached hits [0..n_hit_u-1] before SSD-DMA misses [n_hit_u..n_uniq-1] for zero-stall overlap!
-                    n_hit_u = 0;
-                    for (int u = 0; u < n_uniq; ++u) {
-                        if (!u_miss[u]) {
-                            if (u != n_hit_u) {
-                                std::swap(uniq_e[u], uniq_e[n_hit_u]);
-                                std::swap(e_tok_cnt[u], e_tok_cnt[n_hit_u]);
-                                for (int k = 0; k < 6; ++k) { std::swap(e_tok_id[u][k], e_tok_id[n_hit_u][k]); std::swap(e_tok_w[u][k], e_tok_w[n_hit_u][k]); }
-                                std::swap(pg_u[u], pg_u[n_hit_u]); std::swap(pu_u[u], pu_u[n_hit_u]); std::swap(pd_u[u], pd_u[n_hit_u]);
-                                std::swap(u_miss[u], u_miss[n_hit_u]);
+                    if (use_e8_moe) {
+                        prefetch_e8_experts_async(li, uniq_e, n_uniq, pe8_u, io_batch[0], 0, true, nullptr, u_miss);
+                        n_hit_u = 0;
+                        for (int u = 0; u < n_uniq; ++u) {
+                            if (!u_miss[u]) {
+                                if (u != n_hit_u) {
+                                    std::swap(uniq_e[u], uniq_e[n_hit_u]);
+                                    std::swap(e_tok_cnt[u], e_tok_cnt[n_hit_u]);
+                                    for (int k = 0; k < 6; ++k) { std::swap(e_tok_id[u][k], e_tok_id[n_hit_u][k]); std::swap(e_tok_w[u][k], e_tok_w[n_hit_u][k]); }
+                                    std::swap(pe8_u[u], pe8_u[n_hit_u]);
+                                    std::swap(u_miss[u], u_miss[n_hit_u]);
+                                }
+                                ++n_hit_u;
                             }
-                            ++n_hit_u;
+                        }
+                    } else {
+                        prefetch_experts_async(li, l, uniq_e, n_uniq, pg_u, pu_u, pd_u, io_batch[0], 0, true, nullptr, u_miss);
+                        // Partition RAM-cached hits [0..n_hit_u-1] before SSD-DMA misses [n_hit_u..n_uniq-1] for zero-stall overlap!
+                        n_hit_u = 0;
+                        for (int u = 0; u < n_uniq; ++u) {
+                            if (!u_miss[u]) {
+                                if (u != n_hit_u) {
+                                    std::swap(uniq_e[u], uniq_e[n_hit_u]);
+                                    std::swap(e_tok_cnt[u], e_tok_cnt[n_hit_u]);
+                                    for (int k = 0; k < 6; ++k) { std::swap(e_tok_id[u][k], e_tok_id[n_hit_u][k]); std::swap(e_tok_w[u][k], e_tok_w[n_hit_u][k]); }
+                                    std::swap(pg_u[u], pg_u[n_hit_u]); std::swap(pu_u[u], pu_u[n_hit_u]); std::swap(pd_u[u], pd_u[n_hit_u]);
+                                    std::swap(u_miss[u], u_miss[n_hit_u]);
+                                }
+                                ++n_hit_u;
+                            }
                         }
                     }
                 }
+                if (is_prof) { dc_router += ms_v(t_st); t_st = clk_v(); }
 
-                #pragma omp for schedule(static)
-                for (int t = 0; t < B; ++t) {
-                    quantize_x_q8_k(&xb[(size_t)t * D], D, qx[t]);
-                    if (l.ffn_gate_shexp.type == GT_Q8_0 || l.ffn_up_shexp.type == GT_Q8_0 ||
-                        l.ffn_gate_exps.type == GT_Q8_0 || l.ffn_up_exps.type == GT_Q8_0)
-                        quantize_x_q8_32(&xb[(size_t)t * D], D, qx[t]);
-                }
-
-                // Shared Expert executes ON CPU IN PARALLEL WITH NVMe DMA FOR COLD ROUTED EXPERTS!
-                matvec_tv_multi_in_omp(l.ffn_gate_shexp, xb.data(), D, qx, B, sh_g_b.data(), shared_ffn);
-                matvec_tv_multi_in_omp(l.ffn_up_shexp,   xb.data(), D, qx, B, sh_u_b.data(), shared_ffn);
-                #pragma omp for schedule(static)
-                for (int t = 0; t < B; ++t) {
-                    float* sg = &sh_g_b[(size_t)t * shared_ffn];
-                    const float* su = &sh_u_b[(size_t)t * shared_ffn];
-                    for (int m = 0; m < shared_ffn; ++m) sg[m] = silu_f(sg[m]) * su[m];
-                    quantize_x_for_type(l.ffn_down_shexp.type, sg, shared_ffn, qx_e[t]);
+                // FUSED Shared Expert (gate + up + SwiGLU in ONE parallel loop -> saves 2 OpenMP barriers/layer!)
+                if (use_vnni && B == 2 && (l.ffn_gate_shexp.type == GT_Q8_0 || l.ffn_gate_shexp.type == GT_Q4_K || l.ffn_gate_shexp.type == GT_Q5_K || l.ffn_gate_shexp.type == GT_Q6_K)) {
+                    const uint8_t tgs = l.ffn_gate_shexp.type, tus = l.ffn_up_shexp.type;
+                    const size_t rbgs = l.ffn_gate_shexp.row_bytes(), rbus = l.ffn_up_shexp.row_bytes();
+                    const uint8_t *bgs = l.ffn_gate_shexp.ram_ptr, *bus = l.ffn_up_shexp.ram_ptr;
+                    #pragma omp for schedule(static)
+                    for (int g = 0; g < shared_ffn / 2; ++g) {
+                        int m = g * 2;
+                        float g00, g01, g10, g11, u00, u01, u10, u11;
+                        dot_ggml_row2_b2_vnni(tgs, bgs + (size_t)m * rbgs, bgs + (size_t)(m + 1) * rbgs, D, xb.data(), D, qx[0], qx[1], g00, g01, g10, g11);
+                        dot_ggml_row2_b2_vnni(tus, bus + (size_t)m * rbus, bus + (size_t)(m + 1) * rbus, D, xb.data(), D, qx[0], qx[1], u00, u01, u10, u11);
+                        sh_g_b[m] = silu_f(g00) * u00; sh_g_b[m + 1] = silu_f(g10) * u10;
+                        sh_g_b[shared_ffn + m] = silu_f(g01) * u01; sh_g_b[shared_ffn + m + 1] = silu_f(g11) * u11;
+                    }
+                    #pragma omp for schedule(static)
+                    for (int t = 0; t < B; ++t) quantize_x_for_type(l.ffn_down_shexp.type, &sh_g_b[(size_t)t * shared_ffn], shared_ffn, qx_e[t]);
+                } else {
+                    matvec_tv_multi_in_omp(l.ffn_gate_shexp, xb.data(), D, qx, B, sh_g_b.data(), shared_ffn);
+                    matvec_tv_multi_in_omp(l.ffn_up_shexp,   xb.data(), D, qx, B, sh_u_b.data(), shared_ffn);
+                    #pragma omp for schedule(static)
+                    for (int t = 0; t < B; ++t) {
+                        float* sg = &sh_g_b[(size_t)t * shared_ffn];
+                        const float* su = &sh_u_b[(size_t)t * shared_ffn];
+                        for (int m = 0; m < shared_ffn; ++m) sg[m] = silu_f(sg[m]) * su[m];
+                        quantize_x_for_type(l.ffn_down_shexp.type, sg, shared_ffn, qx_e[t]);
+                    }
                 }
                 matvec_tv_multi_in_omp(l.ffn_down_shexp, sh_g_b.data(), shared_ffn, qx_e, B, yb.data(), D);
                 #pragma omp for schedule(static)
                 for (int t = 0; t < B; ++t) {
                     float* yt = &yb[(size_t)t * D];
                     float sg = sh_g_v[t];
+#ifdef __AVX512F__
+                    __m512 vsg = _mm512_set1_ps(sg);
+                    for (int d = 0; d < D; d += 16) _mm512_storeu_ps(yt + d, _mm512_mul_ps(_mm512_loadu_ps(yt + d), vsg));
+#else
                     for (int d = 0; d < D; ++d) yt[d] *= sg;
+#endif
                 }
-                // RAM-HIT-FIRST ASYNC NVMe OVERLAP + 2-Row Unrolled B=1/B=2 VNNI Routed Experts!
+                if (is_prof) { dc_moe_sh += ms_v(t_st); t_st = clk_v(); }
+                // RAM-HIT-FIRST ASYNC NVMe OVERLAP + Zero-Spill E8 lut32 + 64-Row Contiguous Tiled Down-Proj!
+                if (use_e8_moe) {
+                    const uint32_t* lut32 = e8_lut32.data();
+                    auto run_e8_u_range = [&](int u0, int u1) {
+                        if (u0 >= u1) return;
+                        const int nu = u1 - u0;
+                        // Tile gate+up by 32-row contiguous blocks per expert -> linear DDR5 streaming, 100% prefetcher hit!
+                        const int n_tiles = nu * (moe_ffn / 32);
+                        #pragma omp for schedule(static)
+                        for (int tidx = 0; tidx < n_tiles; ++tidx) {
+                            int u = u0 + tidx / (moe_ffn / 32);
+                            int m0 = (tidx % (moe_ffn / 32)) * 32;
+                            int cnt = e_tok_cnt[u];
+                            const uint8_t* eb = pe8_u[u];
+                            const uint16_t* gi_b = (const uint16_t*)(eb + 0);
+                            const uint16_t* gs_b = (const uint16_t*)(eb + 262144);
+                            const uint16_t* ui_b = (const uint16_t*)(eb + 294912);
+                            const uint16_t* us_b = (const uint16_t*)(eb + 557056);
+                            if (use_vnni && cnt == 1) {
+                                int ti = e_tok_id[u][0];
+                                float* dst = &exp_hid_vec[((size_t)u * B + 0) * moe_ffn + m0];
+                                alignas(64) float gt[32];
+                                for (int k = 0; k < 32; ++k) {
+                                    int m = m0 + k;
+                                    gt[k] = dot_e8_row_vnni(gi_b + (size_t)m * (D >> 3), gs_b + (size_t)m * (D >> 6), D, e8_qx[ti], lut32);
+                                }
+                                for (int k = 0; k < 32; ++k) {
+                                    int m = m0 + k;
+                                    float uv = dot_e8_row_vnni(ui_b + (size_t)m * (D >> 3), us_b + (size_t)m * (D >> 6), D, e8_qx[ti], lut32);
+                                    dst[k] = silu_f(gt[k]) * uv;
+                                }
+                            } else if (use_vnni && cnt == 2) {
+                                int t0 = e_tok_id[u][0], t1 = e_tok_id[u][1];
+                                float* d0 = &exp_hid_vec[((size_t)u * B + 0) * moe_ffn + m0];
+                                float* d1 = &exp_hid_vec[((size_t)u * B + 1) * moe_ffn + m0];
+                                alignas(64) float gt0[32], gt1[32];
+                                for (int k = 0; k < 32; ++k) {
+                                    int m = m0 + k;
+                                    dot_e8_row_b2_vnni(gi_b + (size_t)m * (D >> 3), gs_b + (size_t)m * (D >> 6), D, e8_qx[t0], e8_qx[t1], lut32, gt0[k], gt1[k]);
+                                }
+                                for (int k = 0; k < 32; ++k) {
+                                    int m = m0 + k;
+                                    float u0v, u1v;
+                                    dot_e8_row_b2_vnni(ui_b + (size_t)m * (D >> 3), us_b + (size_t)m * (D >> 6), D, e8_qx[t0], e8_qx[t1], lut32, u0v, u1v);
+                                    d0[k] = silu_f(gt0[k]) * u0v;
+                                    d1[k] = silu_f(gt1[k]) * u1v;
+                                }
+                            } else if (use_vnni && cnt > 2) {
+                                const E8ActVec* qptrs[6];
+                                for (int k = 0; k < cnt; ++k) qptrs[k] = &e8_qx[e_tok_id[u][k]];
+                                float gv[6], uv[6];
+                                for (int m = m0; m < m0 + 32; ++m) {
+                                    dot_e8_row_multi_vnni(gi_b + (size_t)m * (D >> 3), gs_b + (size_t)m * (D >> 6), D, qptrs, cnt, lut32, gv);
+                                    dot_e8_row_multi_vnni(ui_b + (size_t)m * (D >> 3), us_b + (size_t)m * (D >> 6), D, qptrs, cnt, lut32, uv);
+                                    for (int k = 0; k < cnt; ++k) exp_hid_vec[((size_t)u * B + k) * moe_ffn + m] = silu_f(gv[k]) * uv[k];
+                                }
+                            } else {
+                                for (int m = m0; m < m0 + 32; ++m) {
+                                    for (int k = 0; k < cnt; ++k) {
+                                        int ti = e_tok_id[u][k];
+                                        float g = dot_e8_row_f32(gi_b + (size_t)m * (D >> 3), gs_b + (size_t)m * (D >> 6), D, &xb_fw[(size_t)ti * D], lut32);
+                                        float uv = dot_e8_row_f32(ui_b + (size_t)m * (D >> 3), us_b + (size_t)m * (D >> 6), D, &xb_fw[(size_t)ti * D], lut32);
+                                        exp_hid_vec[((size_t)u * B + k) * moe_ffn + m] = silu_f(g) * uv;
+                                    }
+                                }
+                            }
+                        }
+                        #pragma omp for schedule(static)
+                        for (int u = u0; u < u1; ++u) {
+                            for (int k = 0; k < e_tok_cnt[u]; ++k) {
+                                float* hp = &exp_hid_vec[((size_t)u * B + k) * moe_ffn];
+                                fwht_128_cpu(hp, nullptr, hp, moe_ffn);
+                                if (use_vnni) quantize_x_e8(hp, moe_ffn, e8_qh_exp[(size_t)u * B + k]);
+                            }
+                        }
+                        // 64-Row Contiguous Tiled Down-Proj: 8 KB sequential DDR5 stream per expert -> 100% HW prefetcher!
+                        #pragma omp for schedule(static)
+                        for (int db = 0; db < D; db += 64) {
+                            for (int u = u0; u < u1; ++u) {
+                                int cnt = e_tok_cnt[u];
+                                const uint8_t* eb = pe8_u[u];
+                                const uint16_t* di_b = (const uint16_t*)(eb + 589824);
+                                const uint16_t* ds_b = (const uint16_t*)(eb + 851968);
+                                if (use_vnni && cnt == 1) {
+                                    int ti = e_tok_id[u][0]; float w = e_tok_w[u][0];
+                                    float* yt = &yb[(size_t)ti * D + db];
+                                    const E8ActVec& qh = e8_qh_exp[(size_t)u * B + 0];
+                                    for (int k = 0; k < 64; ++k) {
+                                        int d = db + k;
+                                        yt[k] += w * dot_e8_row_vnni(di_b + (size_t)d * (moe_ffn >> 3), ds_b + (size_t)d * (moe_ffn >> 6), moe_ffn, qh, lut32);
+                                    }
+                                } else if (use_vnni && cnt == 2) {
+                                    int t0 = e_tok_id[u][0], t1 = e_tok_id[u][1];
+                                    float w0 = e_tok_w[u][0], w1 = e_tok_w[u][1];
+                                    float* y0 = &yb[(size_t)t0 * D + db];
+                                    float* y1 = &yb[(size_t)t1 * D + db];
+                                    const E8ActVec& qh0 = e8_qh_exp[(size_t)u * B + 0];
+                                    const E8ActVec& qh1 = e8_qh_exp[(size_t)u * B + 1];
+                                    for (int k = 0; k < 64; ++k) {
+                                        int d = db + k;
+                                        float v0, v1;
+                                        dot_e8_row_b2_vnni(di_b + (size_t)d * (moe_ffn >> 3), ds_b + (size_t)d * (moe_ffn >> 6), moe_ffn, qh0, qh1, lut32, v0, v1);
+                                        y0[k] += w0 * v0; y1[k] += w1 * v1;
+                                    }
+                                } else if (use_vnni && cnt > 2) {
+                                    const E8ActVec* qptrs[6];
+                                    for (int k = 0; k < cnt; ++k) qptrs[k] = &e8_qh_exp[(size_t)u * B + k];
+                                    float ov[6];
+                                    for (int d = db; d < db + 64; ++d) {
+                                        dot_e8_row_multi_vnni(di_b + (size_t)d * (moe_ffn >> 3), ds_b + (size_t)d * (moe_ffn >> 6), moe_ffn, qptrs, cnt, lut32, ov);
+                                        for (int k = 0; k < cnt; ++k) yb[(size_t)e_tok_id[u][k] * D + d] += e_tok_w[u][k] * ov[k];
+                                    }
+                                } else {
+                                    for (int d = db; d < db + 64; ++d) {
+                                        for (int k = 0; k < cnt; ++k) {
+                                            const float* hk = &exp_hid_vec[((size_t)u * B + k) * moe_ffn];
+                                            yb[(size_t)e_tok_id[u][k] * D + d] += e_tok_w[u][k] * dot_e8_row_f32(di_b + (size_t)d * (moe_ffn >> 3), ds_b + (size_t)d * (moe_ffn >> 6), moe_ffn, hk, lut32);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    };
+                    run_e8_u_range(0, n_hit_u);
+                    if (n_hit_u < n_uniq) {
+                        #pragma omp single
+                        { e8_wait_and_remap(io_batch[0], pe8_u + n_hit_u, u_miss + n_hit_u, n_uniq - n_hit_u); }
+                        run_e8_u_range(n_hit_u, n_uniq);
+                    }
+                } else {
                 const uint8_t tg = l.ffn_gate_exps.type, tu = l.ffn_up_exps.type, td = l.ffn_down_exps.type;
                 const size_t rbg = l.ffn_gate_exps.row_bytes(), rbu = l.ffn_up_exps.row_bytes(), rbd = l.ffn_down_exps.row_bytes();
                 auto run_u_range = [&](int u0, int u1) {
@@ -6562,6 +8397,8 @@ public:
                     { io_batch[0].wait_all(); }
                     run_u_range(n_hit_u, n_uniq);
                 }
+                }
+                if (is_prof) { dc_moe_exp += ms_v(t_st); t_st = clk_v(); }
 
                 // Inject MoE FFN output back into 4-stream HC residual
                 #pragma omp for schedule(static)
@@ -6578,6 +8415,7 @@ public:
                     for (int d = 0; d < D; ++d) hc[d] += yt[d] * w;
 #endif
                 }
+                if (is_prof) dc_hc += ms_v(t_st);
             }
         }
     }
@@ -6615,6 +8453,50 @@ public:
             }
         }
         const int n_rec = (int)rec_layers.size();
+        if (cm.optimistic_b2 && n_acc == 2) {
+            // FAST PATH (~85-95% of B=2 steps!): ssm_M is ALREADY updated to M2 in-place -> 0 bytes DDR5, 0.00 ms!
+            pos += n_acc;
+            return;
+        }
+        if (cm.optimistic_b2 && n_acc == 1) {
+            // Exact rank-1 inverse undo: M1 = (M2 - k1 * err1^T) / lam1 (or exact backup if lam1 < 0.05f!)
+            #pragma omp parallel for schedule(static) num_threads(n_threads) if(n_threads > 1)
+            for (int rh = 0; rh < n_rec * ssm_v_heads; ++rh) {
+                int li = rec_layers[rh / ssm_v_heads];
+                int h  = rh % ssm_v_heads;
+                float* M = &states[li].ssm_M[(size_t)h * 128 * 128];
+                float lam1 = cm.gdn_lam[li][(size_t)h * B + 1];
+                if (lam1 < 0.05f) {
+                    int key = li * ssm_v_heads + h;
+                    for (const auto& bk : cm.gdn_m1_backup) {
+                        if (bk.first == key) { std::memcpy(M, bk.second.data(), 128 * 128 * 4); break; }
+                    }
+                    continue;
+                }
+                float inv_l1 = 1.0f / lam1;
+                const float* k1 = &cm.gdn_kn[li][((size_t)h * B + 1) * 128];
+                const float* e1 = &cm.gdn_err[li][((size_t)h * B + 1) * 128];
+#ifdef __AVX512F__
+                __m512 vil = _mm512_set1_ps(inv_l1);
+                for (int i = 0; i < 128; ++i) {
+                    float* rowM = M + (size_t)i * 128;
+                    __m512 vk1 = _mm512_set1_ps(k1[i]);
+                    for (int d = 0; d < 128; d += 16) {
+                        __m512 mv = _mm512_fnmadd_ps(vk1, _mm512_loadu_ps(e1 + d), _mm512_loadu_ps(rowM + d));
+                        _mm512_storeu_ps(rowM + d, _mm512_mul_ps(mv, vil));
+                    }
+                }
+#else
+                for (int i = 0; i < 128; ++i) {
+                    float* rowM = M + (size_t)i * 128;
+                    float k1i = k1[i];
+                    for (int j = 0; j < 128; ++j) rowM[j] = (rowM[j] - k1i * e1[j]) * inv_l1;
+                }
+#endif
+            }
+            pos += n_acc;
+            return;
+        }
         #pragma omp parallel for schedule(static) num_threads(n_threads) if(n_threads > 1)
         for (int rh = 0; rh < n_rec * ssm_v_heads; ++rh) {
             int li = rec_layers[rh / ssm_v_heads];
@@ -6768,10 +8650,14 @@ public:
         grouped_rms_norm(H_in, mtp_hnorm.data(), H_n, hc_count, D, rms_eps);
 
         alignas(64) Q8ActVec qcat[4], qx1, qx_h[8];
+        alignas(64) E8ActVec e8_qx, e8_qh[8];
+        alignas(64) float x_fw[2048];
         alignas(64) float exp_hid[8 * 512];
         float inj[4]{}, r_logits[256]{}, top_w[8]{}, sh_g = 0.0f;
         int top_e[8]{}, k_act = n_exp_used;
-        const uint8_t *pg[8]{}, *pu[8]{}, *pd[8]{};
+        const uint8_t *pg[8]{}, *pu[8]{}, *pd[8]{}, *pe8[8]{};
+        uint8_t e8_miss[8]{};
+        const bool mtp_e8 = use_e8_moe && (e8_n_layers > n_layers);
         const int n_rep = n_heads / n_kv_heads;
         const int kb_cap = std::min(bh_top_kb, CPU_BH_MAX_KB);
         const int committed_end = commit_kv ? (p_mtp + 1) : (p_mtp - n_extra);
@@ -6966,8 +8852,20 @@ public:
                                        + sigmoid_f(hc_up_buf[2*D+d+u])*H_norm[2*D+d+u] + sigmoid_f(hc_up_buf[3*D+d+u])*H_norm[3*D+d+u]);
 #endif
             }
-            #pragma omp for schedule(static)
-            for (int e = 0; e < n_experts; ++e) r_logits[e] = dot_f32_avx(&l.ffn_gate_inp[(size_t)e * D], x_in.data(), D);
+            if (use_vnni && !l.ffn_gate_inp_q8.empty()) {
+                #pragma omp single
+                { quantize_x_q8_32(x_in.data(), D, qx1); }
+                const uint8_t* rbase = l.ffn_gate_inp_q8.data();
+                const size_t rrb = (size_t)(D / 32) * 34;
+                #pragma omp for schedule(static)
+                for (int g = 0; g < n_experts / 2; ++g) {
+                    int e = g * 2;
+                    dot_ggml_row2_vnni(GT_Q8_0, rbase + (size_t)e * rrb, rbase + (size_t)(e + 1) * rrb, D, x_in.data(), qx1, r_logits[e], r_logits[e + 1]);
+                }
+            } else {
+                #pragma omp for schedule(static)
+                for (int e = 0; e < n_experts; ++e) r_logits[e] = dot_f32_avx(&l.ffn_gate_inp[(size_t)e * D], x_in.data(), D);
+            }
             #pragma omp single
             {
                 float r_mx = -1e30f; for (int e = 0; e < n_experts; ++e) if (r_logits[e] > r_mx) r_mx = r_logits[e];
@@ -6990,10 +8888,16 @@ public:
                     for (int k = 0; k < n_exp_used; ++k) { cum += top_w[k]; if (k + 1 >= moe_min_k && cum >= moe_top_p) { k_act = k + 1; break; } }
                     if (k_act < n_exp_used) { float ren = 0.0f; for (int k = 0; k < k_act; ++k) ren += top_w[k]; float inv_ren = 1.0f / std::max(ren, 1e-12f); for (int k = 0; k < k_act; ++k) top_w[k] *= inv_ren; }
                 }
-                prefetch_experts_async(n_layers, l, top_e, k_act, pg, pu, pd, io_batch[0], 0, true);
+                if (mtp_e8) {
+                    prefetch_e8_experts_async(n_layers, top_e, k_act, pe8, io_batch[0], 0, true, nullptr, e8_miss);
+                    fwht_128_cpu(x_in.data(), &e8_inv_vb[(size_t)n_layers * D], x_fw, D);
+                    if (use_vnni) quantize_x_e8(x_fw, D, e8_qx);
+                } else {
+                    prefetch_experts_async(n_layers, l, top_e, k_act, pg, pu, pd, io_batch[0], 0, true);
+                }
                 sh_g = sigmoid_f(dot_f32_avx(l.ffn_gate_inp_shexp.data(), x_in.data(), D));
                 quantize_x_q8_k(x_in.data(), D, qx1);
-                if (l.ffn_gate_shexp.type == GT_Q8_0 || l.ffn_up_shexp.type == GT_Q8_0 || tg == GT_Q8_0 || tu == GT_Q8_0)
+                if (l.ffn_gate_shexp.type == GT_Q8_0 || l.ffn_up_shexp.type == GT_Q8_0 || (!mtp_e8 && (tg == GT_Q8_0 || tu == GT_Q8_0)))
                     quantize_x_q8_32(x_in.data(), D, qx1);
             }
             matvec_tv_in_omp(l.ffn_gate_shexp, x_in.data(), qx1, ffn_gate_sh.data());
@@ -7007,8 +8911,52 @@ public:
             #pragma omp for schedule(static)
             for (int d = 0; d < D; ++d) y_out[d] *= sh_g;
             #pragma omp single
-            { io_batch[0].wait_all(); }
+            {
+                if (mtp_e8) e8_wait_and_remap(io_batch[0], pe8, e8_miss, k_act);
+                else        io_batch[0].wait_all();
+            }
 
+            if (mtp_e8) {
+                const uint32_t* lut32 = e8_lut32.data();
+                #pragma omp for schedule(static)
+                for (int gp = 0; gp < (k_act * moe_ffn) / 2; ++gp) {
+                    int idx = gp * 2, k = idx / moe_ffn, m = idx % moe_ffn;
+                    const uint8_t* eb = pe8[k];
+                    const uint16_t* gi = (const uint16_t*)(eb + 0)      + (size_t)m * (D >> 3);
+                    const uint16_t* gs = (const uint16_t*)(eb + 262144) + (size_t)m * (D >> 6);
+                    const uint16_t* ui = (const uint16_t*)(eb + 294912) + (size_t)m * (D >> 3);
+                    const uint16_t* us = (const uint16_t*)(eb + 557056) + (size_t)m * (D >> 6);
+                    float g0, g1, u0, u1;
+                    if (use_vnni) {
+                        dot_e8_row2_vnni(gi, gs, gi + (D >> 3), gs + (D >> 6), D, e8_qx, lut32, g0, g1);
+                        dot_e8_row2_vnni(ui, us, ui + (D >> 3), us + (D >> 6), D, e8_qx, lut32, u0, u1);
+                    } else {
+                        g0 = dot_e8_row_f32(gi, gs, D, x_fw, lut32); g1 = dot_e8_row_f32(gi + (D >> 3), gs + (D >> 6), D, x_fw, lut32);
+                        u0 = dot_e8_row_f32(ui, us, D, x_fw, lut32); u1 = dot_e8_row_f32(ui + (D >> 3), us + (D >> 6), D, x_fw, lut32);
+                    }
+                    exp_hid[idx] = silu_f(g0) * u0; exp_hid[idx + 1] = silu_f(g1) * u1;
+                }
+                #pragma omp for schedule(static)
+                for (int k = 0; k < k_act; ++k) {
+                    fwht_128_cpu(&exp_hid[k * moe_ffn], nullptr, &exp_hid[k * moe_ffn], moe_ffn);
+                    if (use_vnni) quantize_x_e8(&exp_hid[k * moe_ffn], moe_ffn, e8_qh[k]);
+                }
+                #pragma omp for schedule(static)
+                for (int db = 0; db < D; db += 64) {
+                    for (int k = 0; k < k_act; ++k) {
+                        const uint8_t* eb = pe8[k];
+                        const uint16_t* di_b = (const uint16_t*)(eb + 589824);
+                        const uint16_t* ds_b = (const uint16_t*)(eb + 851968);
+                        const float wk = top_w[k];
+                        for (int d = db; d < db + 64; ++d) {
+                            float v = use_vnni
+                                ? dot_e8_row_vnni(di_b + (size_t)d * (moe_ffn >> 3), ds_b + (size_t)d * (moe_ffn >> 6), moe_ffn, e8_qh[k], lut32)
+                                : dot_e8_row_f32(di_b + (size_t)d * (moe_ffn >> 3), ds_b + (size_t)d * (moe_ffn >> 6), moe_ffn, &exp_hid[k * moe_ffn], lut32);
+                            y_out[d] += wk * v;
+                        }
+                    }
+                }
+            } else {
             #pragma omp for schedule(static)
             for (int gp = 0; gp < (k_act * moe_ffn) / 2; ++gp) {
                 int idx = gp * 2, k = idx / moe_ffn, m = idx % moe_ffn;
@@ -7039,6 +8987,7 @@ public:
                     }
                 }
                 y_out[d] = a0; y_out[d + 1] = a1;
+            }
             }
             #pragma omp for schedule(static)
             for (int c = 0; c < hc_count; ++c) {
@@ -7305,7 +9254,7 @@ int main(int argc, char** argv) {
     std::string sq4x_path = "models\\spinor_qwen4_35b.sq4x";
     std::string bpe_path  = "models\\qwen4.qbpe";
     std::string lm_index_path = "models\\qwen4_lm_pq128.sq4l";
-    std::string gguf_override, prompt, prompt_file, nvme_kv_path, nvme_mp_path, spec_mode = "auto", save_state_path, load_state_path;
+    std::string gguf_override, e8_moe_path, prompt, prompt_file, nvme_kv_path, nvme_mp_path, spec_mode = "auto", save_state_path, load_state_path;
     int max_tokens = 128, threads = 16, top_k = 20, bh_top_kb = 64, prefill_chunk = 2048, moe_min_k = 4, lm_top_k = 1024, spec_draft = 4;
     int bh_ivf_k = 128, yarn_orig_ctx = 262144;
     uint32_t seed = 42;
@@ -7320,6 +9269,7 @@ int main(int argc, char** argv) {
         if (a == "--model" && i + 1 < args_utf8.size()) sq4x_path = nxt();
         else if (a == "--bpe" && i + 1 < args_utf8.size()) bpe_path = nxt();
         else if (a == "--gguf" && i + 1 < args_utf8.size()) gguf_override = nxt();
+        else if (a == "--e8-moe" && i + 1 < args_utf8.size()) e8_moe_path = nxt();
         else if (a == "--lm-index" && i + 1 < args_utf8.size()) { lm_index_path = nxt(); use_lm_index = true; }
         else if (a == "--no-lm-index") use_lm_index = false;
         else if (a == "--lm-top-k" && i + 1 < args_utf8.size()) lm_top_k = std::atoi(nxt().c_str());
@@ -7387,6 +9337,7 @@ int main(int argc, char** argv) {
     rt.moe_min_k = moe_min_k;
     rt.lm_top_k = lm_top_k;
     rt.profile_mode = profile_mode;
+    rt.e8_moe_path = e8_moe_path;
     rt.mtp_enabled = (spec_draft > 0 && spec_mode != "off" && spec_mode != "ngram") || debug_mode;
     size_t kv_mb = (size_t)std::max(64.0, nvme_kv_gb * 1024.0);
     size_t mp_mb = (size_t)std::max(64.0, nvme_mp_gb * 1024.0);
@@ -7395,18 +9346,26 @@ int main(int argc, char** argv) {
     if (!rt.load(sq4x_path, bpe_path, gguf_override)) return 1;
     if (use_lm_index && !lm_index_path.empty()) rt.lm_pq.load(lm_index_path);
     double load_s = std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - t0).count();
-    double ram_weights_gb = (rt.tier0_ram.size() + rt.tier1_ram.size()) / 1e9;
+    double ram_weights_gb = (rt.tier0_ram.size() + rt.tier1_ram.size() + rt.e8_moe_ram.size()) / 1e9;
     std::printf(
         "[SpinorQwen4-35B-A3B C++20/%s | 0 GPU | 0-RAM PLE NVMe | %s%s 4KB%s | YaRN=%.1fx | LM=%s | LayerFirst=%d]\n"
         "  Loaded in %.2fs | RAM Weights=%.2f GB (MoE=%s, top_p=%.2f) | DeltaNet O(1)=66.8 MB | Threads=%d\n",
+#ifdef __AVX512F__
         rt.use_vnni ? "AVX-512-VNNI" : "AVX-512-FP32",
+#elif defined(__AVX2__)
+        rt.use_vnni ? "AVX2-INT8" : "AVX2-FP32",
+#else
+        "Scalar-FP32",
+#endif
         rt.use_bh ? (rt.adaptive_bh ? "BH-V6-Adaptive+FarField" : "BH-V5-Rigid") : "Qwen4-Indexer",
         rt.use_ivf ? "+SemIVF" : "",
         rt.nvme_kv_active() ? "+NVMe-KV" : "",
         rt.yarn_factor,
         rt.lm_pq.loaded ? "PQ128-L3" : "Full-Q6K",
         prefill_chunk,
-        load_s, ram_weights_gb, rt.moe_all_in_ram ? "ALL-RAM" : "LRU-AsyncSSD", moe_top_p, threads
+        load_s, ram_weights_gb,
+        rt.use_e8_moe ? (rt.e8_all_in_ram ? "E8_225-ALL-RAM" : "E8_225-ZipfCache") : (rt.moe_all_in_ram ? "ALL-RAM" : "LRU-AsyncSSD"),
+        moe_top_p, threads
     );
 
     if (debug_mode) {
@@ -7426,6 +9385,29 @@ int main(int argc, char** argv) {
         chk("L0.ssm_out(Q8_0)", rt.layers[0].ssm_out);
         chk("L3.idx_q(F16)", rt.layers[3].idx_q);
         chk("output_w(Q6K)", rt.output_w);
+        if (rt.use_e8_moe) {
+            // Verify AVX-512 FWHT-128 exactness + E8 VNNI vs FP32 reference!
+            float xvec[2048], fw_fast[2048], fw_ref[2048];
+            for (int k = 0; k < 2048; ++k) xvec[k] = std::sin((float)(k + 1) * 0.137f);
+            fwht_128_cpu(xvec, rt.e8_inv_vb.data(), fw_fast, 2048);
+            for (int b = 0; b < 2048; b += 128) {
+                for (int i = 0; i < 128; ++i) fw_ref[b + i] = xvec[b + i] * rt.e8_inv_vb[b + i];
+                for (int len = 1; len < 128; len <<= 1)
+                    for (int i = 0; i < 128; i += len << 1)
+                        for (int j = 0; j < len; ++j) { float a = fw_ref[b+i+j], c = fw_ref[b+i+j+len]; fw_ref[b+i+j] = a+c; fw_ref[b+i+j+len] = a-c; }
+                for (int i = 0; i < 128; ++i) fw_ref[b + i] *= 0.08838834764831844f;
+            }
+            float fw_err = 0.0f;
+            for (int k = 0; k < 2048; ++k) fw_err = std::max(fw_err, std::fabs(fw_fast[k] - fw_ref[k]));
+            const uint8_t* pe8_0 = nullptr; uint8_t em = 0; int e0 = 0;
+            rt.prefetch_e8_experts_async(0, &e0, 1, &pe8_0, rt.io_batch[0], 0, true, nullptr, &em);
+            rt.e8_wait_and_remap(rt.io_batch[0], &pe8_0, &em, 1);
+            E8ActVec e8q; quantize_x_e8(fw_fast, 2048, e8q);
+            float r_f32 = dot_e8_row_f32((const uint16_t*)pe8_0, (const uint16_t*)(pe8_0 + 262144), 2048, fw_fast, rt.e8_lut32.data());
+            float r_vn  = dot_e8_row_vnni((const uint16_t*)pe8_0, (const uint16_t*)(pe8_0 + 262144), 2048, e8q, rt.e8_lut32.data());
+            std::printf("  CHK L0.exp0.gate(E8_225) fwht_err=%.2e ref=%9.5f vnni=%9.5f vnni_err=%.2e\n",
+                        fw_err, r_f32, r_vn, std::fabs(r_f32 - r_vn));
+        } else {
         const uint8_t *pg, *pu, *pd;
         rt.get_expert_ptrs(0, 0, pg, pu, pd);
         float er0[2048]{}, xvec[2048]; for (int k = 0; k < 2048; ++k) xvec[k] = std::sin((float)(k + 1) * 0.137f);
@@ -7445,6 +9427,7 @@ int main(int argc, char** argv) {
             float d5_vnni = dot_ggml_row_vnni(rt.layers[26].ffn_down_exps.type, pd26, 512, xvec, qx5);
             std::printf("  CHK L26.exp0.down(Q5K) t=%2u d0= 512 ref=%9.5f vnni_err=%.2e\n",
                         rt.layers[26].ffn_down_exps.type, d5_ref, std::fabs(d5_ref - d5_vnni));
+        }
         }
 
         // Verify VNNI + PQ128 LM-Head + Layer-First Prefill on "The capital of France is"!
@@ -7595,11 +9578,34 @@ int main(int argc, char** argv) {
                 spec_prop += K;
                 if (used_mtp) { mtp_prop += K; for (int k = 0; k < K && k < 5; ++k) ++mtp_d_prop[k]; }
                 auto tv0 = clk_m();
-                rt.verify_draft_batch(toks_v, K + 1, H_v, cm);
+                rt.verify_draft_batch(toks_v, K + 1, H_v, cm, (K == 1));
                 t_ver_ms += ms_m(tv0); ++n_ver_calls;
                 bool done = false;
                 int n_commit = 1;
                 auto tl0 = clk_m();
+                if (K == 1) {
+                    uint32_t pred0 = 0, pred1 = 0;
+                    rt.compute_greedy_next_fast_b2(&H_v[0], &H_v[(size_t)rt.hc_dim], rep_penalty, hist, draft[0], pred0, pred1);
+                    if (pred0 == draft[0]) {
+                        ++spec_acc;
+                        if (used_mtp) { ++mtp_acc; ++mtp_d_acc[0]; }
+                        if (is_eos(draft[0])) { n_commit = 1; done = true; }
+                        else {
+                            hist.push_back(draft[0]);
+                            hist_all.push_back(draft[0]);
+                            std::string dp = rt.bpe.decode_token(draft[0]);
+                            std::fwrite(dp.data(), 1, dp.size(), stdout);
+                            std::fflush(stdout);
+                            ++gen_n;
+                            n_commit = 2;
+                            if (gen_n >= max_tokens) done = true;
+                            else nxt = pred1;
+                        }
+                    } else {
+                        n_commit = 1;
+                        nxt = pred0;
+                    }
+                } else {
                 for (int j = 0; j <= K; ++j) {
                     std::memcpy(rt.H_cur.data(), &H_v[(size_t)j * rt.hc_dim], (size_t)rt.hc_dim * 4);
                     uint32_t pred = rt.compute_greedy_next_fast(rep_penalty, hist);
@@ -7619,6 +9625,7 @@ int main(int argc, char** argv) {
                         nxt = pred;
                         break;
                     }
+                }
                 }
                 t_lm_ms += ms_m(tl0);
                 auto tc0 = clk_m();
@@ -7658,10 +9665,20 @@ int main(int argc, char** argv) {
         }
         double gen_s = std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - tg0).count();
         double avg_k = rt.moe_calls ? ((double)rt.moe_active_sum / (double)rt.moe_calls) : 8.0;
+        double rss_gb = 0.0, peak_rss_gb = 0.0, priv_gb = 0.0;
+#ifdef _WIN32
+        PROCESS_MEMORY_COUNTERS_EX pmc{};
+        if (GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pmc, sizeof(pmc))) {
+            rss_gb      = pmc.WorkingSetSize / (1024.0 * 1024.0 * 1024.0);
+            peak_rss_gb = pmc.PeakWorkingSetSize / (1024.0 * 1024.0 * 1024.0);
+            priv_gb     = pmc.PrivateUsage / (1024.0 * 1024.0 * 1024.0);
+        }
+#endif
         std::printf(
-            "\n\n[STATS: %zu prompt (%.1f tok/s) + %d gen (%.1f tok/s) | State RAM=%.1f MB | NVMe KV=%.1f MB | MoE avg_k=%.2f ZipfHit=%llu/%llu (%.1f%%) | Spec=%d/%d (MTP=%d/%d d0=%d/%d d1=%d/%d d2=%d/%d)]\n",
+            "\n\n[STATS: %zu prompt (%.1f tok/s) + %d gen (%.1f tok/s) | RSS=%.2f GiB (Peak=%.2f GiB, Priv=%.2f GiB) | State RAM=%.1f MB | NVMe KV=%.1f MB | MoE avg_k=%.2f ZipfHit=%llu/%llu (%.1f%%) | Spec=%d/%d (MTP=%d/%d d0=%d/%d d1=%d/%d d2=%d/%d)]\n",
             ids.size(), ids.size() / std::max(pref_s, 1e-6),
             gen_n, gen_n / std::max(gen_s, 1e-6),
+            rss_gb, peak_rss_gb, priv_gb,
             rt.state_ram_bytes() / (1024.0 * 1024.0),
             (rt.nvme_kv_next_page.load() * 4096.0) / (1024.0 * 1024.0),
             avg_k, (unsigned long long)rt.moe_hits, (unsigned long long)(rt.moe_hits + rt.moe_misses),
@@ -7673,12 +9690,16 @@ int main(int argc, char** argv) {
             std::printf("[PROF PREFILL ms] PLE=%.1f HC=%.1f GDN_proj=%.1f GDN_scan=%.1f ATTN_proj=%.1f ATTN_bh=%.1f (rope=%.1f push=%.1f core=%.1f) MoE_sh=%.1f MoE_exp=%.1f LM=%.1f | TOT=%.1f\n",
                         rt.pf_ple, rt.pf_hc, rt.pf_gdn_proj, rt.pf_gdn_scan, rt.pf_attn_proj, rt.pf_attn_bh, rt.pf_bh_rope, rt.pf_bh_push, rt.pf_bh_core, rt.pf_moe_sh, rt.pf_moe_exp, rt.pf_lm, pref_s * 1000.0);
             double gn = std::max(1, gen_n);
+            double vc = std::max(1, n_ver_calls);
             std::printf("[PROF SPEC ms] calls=%d MTP_draft=%.1f (%.2f/step) Verify=%.1f (%.1f/call) LM=%.1f Commit=%.1f | TOT=%.1f (%.2f ms/tok)\n",
                         n_ver_calls, t_mtp_ms, mtp_prop ? (t_mtp_ms / mtp_prop) : 0.0,
                         t_ver_ms, n_ver_calls ? (t_ver_ms / n_ver_calls) : 0.0,
                         t_lm_ms, t_com_ms, gen_s * 1000.0, gen_s * 1000.0 / gn);
-            std::printf("[PROF DECODE ms/tok] PLE=%.2f HC=%.2f GDN_proj=%.2f GDN_scan=%.2f ATTN_proj=%.2f ATTN_bh=%.2f MoE_sh=%.2f MoE_exp=%.2f LM=%.2f | TOT=%.2f\n",
-                        rt.dc_ple/gn, rt.dc_hc/gn, rt.dc_gdn_proj/gn, rt.dc_gdn_scan/gn, rt.dc_attn_proj/gn, rt.dc_attn_bh/gn, rt.dc_moe_sh/gn, rt.dc_moe_exp/gn, rt.dc_lm/gn, gen_s * 1000.0 / gn);
+            std::printf("[PROF VERIFY ms/call] Alloc=%.2f PLE=%.2f HC=%.2f GDN_proj=%.2f GDN_scan=%.2f ATTN_proj=%.2f ATTN_bh=%.2f Router=%.2f MoE_sh=%.2f MoE_exp=%.2f | Sum=%.2f\n",
+                        rt.dc_alloc/vc, rt.dc_ple/vc, rt.dc_hc/vc, rt.dc_gdn_proj/vc, rt.dc_gdn_scan/vc, rt.dc_attn_proj/vc, rt.dc_attn_bh/vc, rt.dc_router/vc, rt.dc_moe_sh/vc, rt.dc_moe_exp/vc,
+                        (rt.dc_alloc+rt.dc_ple+rt.dc_hc+rt.dc_gdn_proj+rt.dc_gdn_scan+rt.dc_attn_proj+rt.dc_attn_bh+rt.dc_router+rt.dc_moe_sh+rt.dc_moe_exp)/vc);
+            std::printf("[PROF DECODE ms/tok] Alloc=%.2f PLE=%.2f HC=%.2f GDN_proj=%.2f GDN_scan=%.2f ATTN_proj=%.2f ATTN_bh=%.2f Router=%.2f MoE_sh=%.2f MoE_exp=%.2f LM=%.2f | TOT=%.2f\n",
+                        rt.dc_alloc/gn, rt.dc_ple/gn, rt.dc_hc/gn, rt.dc_gdn_proj/gn, rt.dc_gdn_scan/gn, rt.dc_attn_proj/gn, rt.dc_attn_bh/gn, rt.dc_router/gn, rt.dc_moe_sh/gn, rt.dc_moe_exp/gn, (rt.dc_lm + t_lm_ms)/gn, gen_s * 1000.0 / gn);
         }
     };
 
